@@ -411,17 +411,22 @@ struct ContentView: View {
                 currentScramble(width: width)
                     .frame(width: width, height: formulaHeight)
 
-                HStack(spacing: rowSpacing) {
-                    TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
-                                 twoColumns: true, textSize: .medium)
-                        .frame(width: summaryWidth, alignment: .leading)
-                    scrambleDiagram(alignment: .trailing)
+                HStack(alignment: .bottom, spacing: rowSpacing) {
+                    Color.clear
+                        .frame(width: summaryWidth, height: footerHeight)
+                        .overlay(alignment: .bottomLeading) {
+                            TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
+                                         twoColumns: true, textSize: .medium)
+                                .frame(width: summaryWidth, alignment: .leading)
+                        }
+                    scrambleDiagram()
                         .frame(width: max(0, width - summaryWidth - rowSpacing), height: footerHeight)
                 }
                 .frame(width: width, height: footerHeight)
             }
+            .padding(.bottom, toastSpace)
             .allowsHitTesting(false)
-            .frame(width: frame.width, height: upperHeight, alignment: .top)
+            .frame(width: frame.width, height: upperHeight, alignment: .bottom)
             .overlay(alignment: .bottom) {
                 celebrationToast
                     .padding(.bottom, foldClearance)
@@ -1870,7 +1875,6 @@ struct SVGView: UIViewRepresentable {
     enum ContentAlignment: String {
         case bottomTrailing = "right bottom"
         case topTrailing = "right top"
-        case trailing = "right center"
         case center
     }
 
