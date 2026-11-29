@@ -395,7 +395,7 @@ struct ContentView: View {
     private func foldedPortraitPage(frame: CGRect, timerFrame: CGRect, fold: CGRect) -> some View {
         let padding: CGFloat = 20
         let foldClearance: CGFloat = 8
-        let sectionSpacing: CGFloat = 20
+        let sectionSpacing: CGFloat = model.event == "minx" ? 40 : 20
         let footerSpacing: CGFloat = 12
         let width = max(1, frame.width - 2 * padding)
         let upperHeight = max(0, fold.minY - 2 * foldClearance)
