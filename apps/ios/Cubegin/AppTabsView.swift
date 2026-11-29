@@ -5,6 +5,35 @@ import UIKit
 enum DuoDisplay: Equatable {
     case outer, inner, other
 
+    static let matchesDeviceModel: Bool = {
+#if targetEnvironment(simulator)
+        let environment = ProcessInfo.processInfo.environment
+#if DEBUG
+        if environment["CUBEGIN_UI_TEST_UNRECOGNIZED_DUO"] == "1" { return false }
+#endif
+        return environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
+#else
+        var device = utsname()
+        uname(&device)
+        return withUnsafeBytes(of: device.machine) {
+            String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) == "iPhone19,4"
+        }
+#endif
+    }()
+
+    @MainActor
+    init(window: UIWindow, screen: UIScreen) {
+        let nativeSize = screen.nativeBounds.size
+        var hasHinge = false
+#if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            hasHinge = !window.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+        }
+#endif
+        self.init(hasHinge: hasHinge, matchesDuoModel: Self.matchesDeviceModel,
+                  nativeShortEdge: min(nativeSize.width, nativeSize.height))
+    }
+
     init(hasHinge: Bool, matchesDuoModel: Bool, nativeShortEdge: CGFloat) {
         if hasHinge || (matchesDuoModel && nativeShortEdge == 2007) {
             self = .inner
@@ -518,22 +547,6 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
         private var requestedQAOrientation = false
 #endif
 
-        private static let isDuo: Bool = {
-#if targetEnvironment(simulator)
-            let environment = ProcessInfo.processInfo.environment
-#if DEBUG
-            if environment["CUBEGIN_UI_TEST_UNRECOGNIZED_DUO"] == "1" { return false }
-#endif
-            return environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
-#else
-            var device = utsname()
-            uname(&device)
-            return withUnsafeBytes(of: device.machine) {
-                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) == "iPhone19,4"
-            }
-#endif
-        }()
-
         init() {
             super.init(frame: .zero)
             NotificationCenter.default.addObserver(self, selector: #selector(reportOrientation),
@@ -550,12 +563,7 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
         @objc func reportOrientation() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window, let scene = window.windowScene else { return }
-                let nativeSize = scene.screen.nativeBounds.size
-                let display = DuoDisplay(
-                    hasHinge: hasHinge(in: window),
-                    matchesDuoModel: Self.isDuo,
-                    nativeShortEdge: min(nativeSize.width, nativeSize.height)
-                )
+                let display = DuoDisplay(window: window, screen: scene.screen)
 #if DEBUG
                 if display == .outer, !requestedQAOrientation,
                    let tabSide = ProcessInfo.processInfo.environment["CUBEGIN_UI_TEST_DUO_TAB_SIDE"] {
@@ -570,14 +578,6 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
             }
         }
 
-        private func hasHinge(in window: UIWindow) -> Bool {
-#if compiler(>=6.4)
-            if #available(iOS 27.1, *) {
-                return !window.reservedRegions(kind: .division, options: .includeInactive).isEmpty
-            }
-#endif
-            return false
-        }
     }
 }
 
