@@ -416,7 +416,7 @@ struct ContentView: View {
                         .frame(width: summaryWidth, height: footerHeight)
                         .overlay(alignment: .bottomLeading) {
                             TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
-                                         twoColumns: true, textSize: .medium)
+                                         textSize: .medium)
                                 .frame(width: summaryWidth, alignment: .leading)
                         }
                     scrambleDiagram()

@@ -1565,6 +1565,13 @@ final class SolveFlowTests: XCTestCase {
 
         XCTAssertTrue(summary.exists)
         XCTAssertTrue(diagram.exists)
+        let summaryRows = ["count", "mean", "best", "mo3", "ao5", "ao12"].map { elements["timer-summary.\($0)"] }
+        for (previous, current) in zip(summaryRows, summaryRows.dropFirst()) {
+            XCTAssertTrue(current.exists)
+            XCTAssertEqual(current.frame.minX, summary.frame.minX, accuracy: 1)
+            XCTAssertGreaterThan(current.frame.midY, previous.frame.midY)
+        }
+        XCTAssertEqual(summaryRows.last?.frame.maxY ?? 0, diagram.frame.maxY, accuracy: 1)
         XCTAssertLessThan(scramble.frame.maxY, diagram.frame.minY)
         XCTAssertLessThan(summary.frame.maxX, diagram.frame.minX)
         XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
