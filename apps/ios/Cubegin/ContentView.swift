@@ -395,21 +395,22 @@ struct ContentView: View {
     private func foldedPortraitPage(frame: CGRect, timerFrame: CGRect, fold: CGRect) -> some View {
         let padding: CGFloat = 20
         let foldClearance: CGFloat = 8
-        let rowSpacing: CGFloat = 12
+        let sectionSpacing: CGFloat = 20
+        let footerSpacing: CGFloat = 12
         let width = max(1, frame.width - 2 * padding)
         let upperHeight = max(0, fold.minY - 2 * foldClearance)
         let lowerHeight = max(0, frame.height - fold.maxY - foldClearance)
         let lowerTop = frame.minY + fold.maxY + foldClearance
-        let footerHeight = min(160, upperHeight * 0.36)
-        let formulaHeight = max(0, upperHeight - footerHeight - rowSpacing)
+        let footerHeight = min(160, upperHeight * 0.40)
+        let formulaHeight = max(0, upperHeight - footerHeight - sectionSpacing)
         let summaryWidth = width * 0.46
 
         return VStack(spacing: 0) {
-            VStack(spacing: rowSpacing) {
+            VStack(spacing: sectionSpacing) {
                 currentScramble(width: width)
                     .frame(width: width, height: formulaHeight)
 
-                HStack(alignment: .bottom, spacing: rowSpacing) {
+                HStack(alignment: .bottom, spacing: footerSpacing) {
                     Color.clear
                         .frame(width: summaryWidth, height: footerHeight)
                         .overlay(alignment: .bottomLeading) {
@@ -417,7 +418,7 @@ struct ContentView: View {
                                 .frame(width: summaryWidth, alignment: .leading)
                         }
                     scrambleDiagram()
-                        .frame(width: max(0, width - summaryWidth - rowSpacing), height: footerHeight)
+                        .frame(width: max(0, width - summaryWidth - footerSpacing), height: footerHeight)
                 }
                 .frame(width: width, height: footerHeight)
             }
@@ -425,7 +426,7 @@ struct ContentView: View {
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
             .overlay(alignment: .bottom) {
                 celebrationToast
-                    .padding(.bottom, footerHeight + rowSpacing)
+                    .padding(.bottom, footerHeight + footerSpacing)
             }
             .overlay { celebrationConfetti.clipped() }
             .padding(.top, foldClearance)
