@@ -415,8 +415,7 @@ struct ContentView: View {
                     Color.clear
                         .frame(width: summaryWidth, height: footerHeight)
                         .overlay(alignment: .bottomLeading) {
-                            TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
-                                         textSize: .medium)
+                            TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration)
                                 .frame(width: summaryWidth, alignment: .leading)
                         }
                     scrambleDiagram()
@@ -1738,7 +1737,7 @@ private struct ScoreCelebration {
 }
 
 private struct TimerSummary: View {
-    enum TextSize { case compact, medium, large }
+    enum TextSize { case compact, large }
 
     let model: TimerModel
     let height: CGFloat
@@ -1749,7 +1748,6 @@ private struct TimerSummary: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var preferredFontSize: CGFloat = 13
-    @ScaledMetric(relativeTo: .callout) private var mediumFontSize: CGFloat = 16
     @ScaledMetric(relativeTo: .title3) private var largeFontSize: CGFloat = 20
 
     private static let averageKinds: [SolveAverage] = [.mo3, .ao5, .ao12]
@@ -1789,11 +1787,7 @@ private struct TimerSummary: View {
             }
         }
 
-        let preferredSize = switch textSize {
-        case .compact: preferredFontSize
-        case .medium: mediumFontSize
-        case .large: largeFontSize
-        }
+        let preferredSize = textSize == .large ? largeFontSize : preferredFontSize
         let maximumRowHeight = textSize == .compact ? 20 : preferredSize / 0.76
         let rowHeight = min(maximumRowHeight, height / (twoColumns ? 3 : 6))
         let fontSize = min(preferredSize, rowHeight * 0.76)

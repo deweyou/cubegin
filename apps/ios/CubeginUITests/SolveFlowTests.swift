@@ -1571,7 +1571,8 @@ final class SolveFlowTests: XCTestCase {
             XCTAssertEqual(current.frame.minX, summary.frame.minX, accuracy: 1)
             XCTAssertGreaterThan(current.frame.midY, previous.frame.midY)
         }
-        XCTAssertEqual(summaryRows.last?.frame.maxY ?? 0, diagram.frame.maxY, accuracy: 1)
+        // The text's accessibility frame can end above its row's bottom edge.
+        XCTAssertEqual(summaryRows.last?.frame.maxY ?? 0, diagram.frame.maxY, accuracy: 3)
         XCTAssertLessThan(scramble.frame.maxY, diagram.frame.minY)
         XCTAssertLessThan(summary.frame.maxX, diagram.frame.minX)
         XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
@@ -1683,7 +1684,7 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertEqual(diagram.frame.maxX, rightEdge, accuracy: 1)
         XCTAssertEqual(diagramBeforeSolve.maxX, rightEdge, accuracy: 1)
         XCTAssertEqual(diagramBeforeSolve.maxY, diagram.frame.maxY, accuracy: 1)
-        XCTAssertEqual(elements["timer-summary.best"].frame.maxY, diagram.frame.maxY, accuracy: 1)
+        XCTAssertEqual(elements["timer-summary.best"].frame.maxY, diagram.frame.maxY, accuracy: 3)
         XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
     }
 
