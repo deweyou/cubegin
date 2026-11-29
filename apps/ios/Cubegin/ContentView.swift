@@ -438,7 +438,7 @@ struct ContentView: View {
             }
             .allowsHitTesting(false)
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { content in
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.03)) { content in
                 content
                     .blur(radius: showsTimingLayout ? 12 : 0)
                     .mask {
