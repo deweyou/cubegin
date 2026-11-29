@@ -415,7 +415,7 @@ struct ContentView: View {
                     TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
                                  twoColumns: true, textSize: .medium)
                         .frame(width: summaryWidth, alignment: .leading)
-                    scrambleDiagram(alignment: .center)
+                    scrambleDiagram(alignment: .trailing)
                         .frame(width: max(0, width - summaryWidth - rowSpacing), height: footerHeight)
                 }
                 .frame(width: width, height: footerHeight)
@@ -1870,6 +1870,7 @@ struct SVGView: UIViewRepresentable {
     enum ContentAlignment: String {
         case bottomTrailing = "right bottom"
         case topTrailing = "right top"
+        case trailing = "right center"
         case center
     }
 
