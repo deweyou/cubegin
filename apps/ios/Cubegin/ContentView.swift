@@ -66,7 +66,6 @@ struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .footnote) private var celebrationPillLineHeight: CGFloat = 16
     @ScaledMetric(relativeTo: .footnote) private var standardMegaminxFontSize: CGFloat = 14
     private let celebrationPillPadding: CGFloat = 7
     @ScaledMetric(relativeTo: .title3) private var scrambleFontSize: CGFloat = 20
@@ -401,9 +400,8 @@ struct ContentView: View {
         let upperHeight = max(0, fold.minY - 2 * foldClearance)
         let lowerHeight = max(0, frame.height - fold.maxY - foldClearance)
         let lowerTop = frame.minY + fold.maxY + foldClearance
-        let toastSpace = celebrationPillLineHeight + 2 * celebrationPillPadding + rowSpacing
         let footerHeight = min(160, upperHeight * 0.36)
-        let formulaHeight = max(0, upperHeight - footerHeight - rowSpacing - toastSpace)
+        let formulaHeight = max(0, upperHeight - footerHeight - rowSpacing)
         let summaryWidth = width * 0.46
 
         return VStack(spacing: 0) {
@@ -423,12 +421,11 @@ struct ContentView: View {
                 }
                 .frame(width: width, height: footerHeight)
             }
-            .padding(.bottom, toastSpace)
             .allowsHitTesting(false)
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
             .overlay(alignment: .bottom) {
                 celebrationToast
-                    .padding(.bottom, foldClearance)
+                    .padding(.bottom, footerHeight + rowSpacing)
             }
             .overlay { celebrationConfetti.clipped() }
             .padding(.top, foldClearance)

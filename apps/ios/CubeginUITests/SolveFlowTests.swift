@@ -279,6 +279,8 @@ final class SolveFlowTests: XCTestCase {
         let scramble = elements["timer.scramble"]
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
         XCTAssertTrue(readout.exists)
+        let diagram = elements["timer.scramble-diagram"]
+        let initialDiagramFrame = diagram.frame
         let target = timerTouchTarget(readout)
         target.tap()
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "停止计时", timeout: 5))
@@ -294,8 +296,9 @@ final class SolveFlowTests: XCTestCase {
         let readoutCenterY = readout.frame.midY
         let isFoldedTimer = usesFoldedTimer(in: app, readout: readout)
         if isFoldedTimer {
-            XCTAssertLessThan(toastFrame.maxY, app.frame.midY)
-            XCTAssertLessThan(toastFrame.maxY, readout.frame.minY)
+            XCTAssertTrue(diagram.waitForExistence(timeout: 5))
+            XCTAssertLessThan(toastFrame.maxY, diagram.frame.minY)
+            XCTAssertEqual(diagram.frame.maxY, initialDiagramFrame.maxY, accuracy: 1)
         } else {
             XCTAssertEqual(toastFrame.midX, readout.frame.midX, accuracy: 2)
             XCTAssertGreaterThan(toastFrame.minY, readout.frame.maxY)
