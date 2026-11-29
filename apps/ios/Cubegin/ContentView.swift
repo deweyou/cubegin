@@ -438,15 +438,16 @@ struct ContentView: View {
             }
             .allowsHitTesting(false)
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
-            .blur(radius: showsTimingLayout ? 12 : 0)
-            .mask {
-                VStack(spacing: 0) {
-                    Color.black
-                    if showsTimingLayout {
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 28)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { content in
+                content
+                    .blur(radius: showsTimingLayout ? 12 : 0)
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: showsTimingLayout ? 28 : 0)
+                        }
                     }
-                }
             }
             .accessibilityHidden(showsTimingLayout)
             .padding(.top, foldClearance)
