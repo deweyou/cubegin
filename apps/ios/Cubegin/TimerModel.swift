@@ -382,11 +382,10 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     private func storeProjectPreference(_ value: String, key: String) {
         guard defaults.string(forKey: key) != value else { return }
         defaults.set(value, forKey: key)
-        preferenceDidChange(key)
     }
 
     func preferenceDidChange(_ key: String) {
-        guard supportsResultsSync, Self.syncsPreference(key) else { return }
+        guard supportsResultsSync, AssistPreferences.isPreferenceKey(key) else { return }
         var edited = editedPreferenceKeys
         edited.insert(key)
         defaults.set(edited.sorted(), forKey: Self.editedPreferenceKeysKey)
@@ -397,35 +396,25 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         Set(defaults.stringArray(forKey: Self.editedPreferenceKeysKey) ?? [])
     }
 
-    private static func syncsPreference(_ key: String) -> Bool {
-        key == projectModeKey || key == standardEventKey || key == trainingEventKey || AssistPreferences.isPreferenceKey(key)
-    }
-
     private var syncedPreferences: [String: [String]] {
         defaults.dictionaryRepresentation().reduce(into: [:]) { values, entry in
-            guard Self.syncsPreference(entry.key) else { return }
+            guard AssistPreferences.isPreferenceKey(entry.key) else { return }
             if let selection = entry.value as? String { values[entry.key] = [selection] }
             if let order = entry.value as? [String] { values[entry.key] = order }
         }
     }
 
-    private func restoreCloudPreferences(_ metadata: [SyncedMetadata], comparedTo previous: [String: [String]]) {
+    private func restoreAssistPreferences(_ metadata: [SyncedMetadata], comparedTo previous: [String: [String]]) {
         let current = syncedPreferences
-        var projectsChanged = false
         for entry in metadata {
-            guard case .preference(let key, let values) = entry, Self.syncsPreference(key),
+            guard case .preference(let key, let values) = entry, AssistPreferences.isPreferenceKey(key),
                   current[key] == previous[key], current[key] != values else { continue }
             if AssistPreferences.isOrderKey(key) {
                 defaults.set(values, forKey: key)
             } else if let selection = values.first, values.count == 1 {
                 defaults.set(selection, forKey: key)
-                if !AssistPreferences.isPreferenceKey(key) { projectsChanged = true }
             }
         }
-        guard projectsChanged else { return }
-        standardEvent = ScrambleCatalog.restored(Self.standardEventKey, training: false, defaults: defaults)
-        trainingEvent = ScrambleCatalog.restored(Self.trainingEventKey, training: true, defaults: defaults)
-        mode = defaults.string(forKey: Self.projectModeKey).flatMap(ScrambleMode.init(rawValue:)) ?? .standard
     }
 
     private var cloudSyncPhase: TimerPerformanceMetric.CloudSyncPhase {
@@ -553,7 +542,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             let currentPreferences = syncedPreferences
             let processed = editedKeys.filter { currentPreferences[$0] == preferences[$0] }
             defaults.set(editedPreferenceKeys.subtracting(processed).sorted(), forKey: Self.editedPreferenceKeysKey)
-            restoreCloudPreferences(applied.preferences, comparedTo: preferences)
+            restoreAssistPreferences(applied.preferences, comparedTo: preferences)
             let completedAt = Date()
             defaults.set(completedAt, forKey: Self.lastCloudSyncKey)
             lastSuccessfulCloudSync = completedAt

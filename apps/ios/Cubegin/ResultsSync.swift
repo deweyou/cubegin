@@ -36,6 +36,13 @@ struct SyncRecord: Codable, Equatable, Sendable {
 
     private var isDeletion: Bool { metadata?.isGroupDeletion ?? (solve == nil) }
 
+    fileprivate var isSupportedByCloudSync: Bool {
+        if case .preference(let key, _) = metadata {
+            return AssistPreferences.isPreferenceKey(key)
+        }
+        return true
+    }
+
     func wins(over other: Self?) -> Bool {
         guard let other else { return true }
         if isDeletion != other.isDeletion { return isDeletion }
@@ -379,12 +386,13 @@ struct ResultsSyncReplica: Sendable {
         try Task.checkCancellation()
         var next = state
         var remoteByID: [UUID: SyncRecord] = [:]
-        for record in remote {
+        for record in remote where record.isSupportedByCloudSync {
             if record.wins(over: remoteByID[record.id]) { remoteByID[record.id] = record }
             if record.wins(over: next.records[record.id]) { next.records[record.id] = record }
         }
         try persist(next)
-        let pending = next.records.values.filter { $0.wins(over: remoteByID[$0.id]) }
+        // Older builds may have queued project preferences in the local database.
+        let pending = next.records.values.filter { $0.isSupportedByCloudSync && $0.wins(over: remoteByID[$0.id]) }
         if !pending.isEmpty { await onUploadProgress?(0, pending.count) }
         var completed = 0
         for start in stride(from: 0, to: pending.count, by: Self.uploadBatchSize) {

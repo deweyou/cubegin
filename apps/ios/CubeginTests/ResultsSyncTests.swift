@@ -593,7 +593,8 @@ struct ResultsSyncTests {
         try await waitForSync(reopened) { if case .synced = $0 { true } else { false } }
         tablet.requestCloudSync()
         try await waitForSync(tablet) { if case .synced = $0 { true } else { false } }
-        #expect(tablet.event == "222")
+        #expect(reopened.event == "222")
+        #expect(tablet.event == "333")
         let syncedGroups = tablet.groups.filter { $0.event == "333" }
         #expect(syncedGroups.map(\.id) == [competition, initial])
         #expect(syncedGroups.first?.name == "Competition")
@@ -602,15 +603,67 @@ struct ResultsSyncTests {
         #expect(syncedAssist.selectedMethod(from: [.cross, .xcross]) == .xcross)
         #expect(tabletDefaults.stringArray(forKey: orderKey) == ["D", "U"])
 
-        tablet.standardEvent = "333"
         #expect(tablet.saveGroup(id: initial, name: "Practice", isDefault: true))
         #expect(tablet.deleteGroup(competition))
         try await waitForSync(tablet) { if case .synced = $0 { true } else { false } }
         reopened.requestCloudSync()
         try await waitForSync(reopened) { if case .synced = $0 { true } else { false } }
-        #expect(reopened.event == "333")
-        #expect(reopened.eventGroups.map(\.id) == [initial])
-        #expect(reopened.currentGroup?.name == "Practice")
+        #expect(reopened.event == "222")
+        let reopenedGroups = reopened.groups.filter { $0.event == "333" }
+        #expect(reopenedGroups.map(\.id) == [initial])
+        #expect(reopenedGroups.first?.name == "Practice")
+        #expect(reopenedGroups.first?.isDefault == true)
+    }
+
+    @MainActor
+    @Test func keepsProjectSelectionLocalWhenSyncingLegacyPreferences() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "sync-local-project-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("training", forKey: "scramble.mode")
+        defaults.set("222", forKey: "scramble.standard")
+        defaults.set("333.oll", forKey: "scramble.training")
+
+        let server = SyntheticSyncServer()
+        let remoteReplicaID = UUID()
+        let remoteRecords = [
+            SyncedMetadata.preference(key: "scramble.mode", values: ["standard"]),
+            .preference(key: "scramble.standard", values: ["333"]),
+            .preference(key: "scramble.training", values: ["333.pll"])
+        ].map {
+            SyncRecord(id: $0.id, revision: 1, replicaID: remoteReplicaID, solve: nil, metadata: $0)
+        }
+        for result in await server.merge(remoteRecords).values { _ = try result.get() }
+
+        let storage = directory.appending(path: "solves.sqlite")
+        let database = ResultsDatabase(url: storage)
+        let localReplicaID = UUID()
+        let preference = SyncedMetadata.preference(key: "scramble.standard", values: ["222"])
+        let pending = SyncRecord(id: preference.id, revision: 2, replicaID: localReplicaID, solve: nil, metadata: preference)
+        let state = ResultsSyncReplica.State(replicaID: localReplicaID, records: [pending.id: pending])
+        _ = try database.save(ResultsStore(cloudState: state), replacing: database.load())
+
+        let model = TimerModel(storage: storage, defaults: defaults, cloudTransport: server)
+        model.requestCloudSync()
+        try await waitForSync(model) { if case .synced = $0 { true } else { false } }
+        #expect(model.mode == .training)
+        #expect(model.standardEvent == "222")
+        #expect(model.event == "333.oll")
+
+        model.mode = .standard
+        model.eventSelection = "444"
+        model.requestCloudSync()
+        try await waitForSync(model) { if case .synced = $0 { true } else { false } }
+        let reopened = TimerModel(storage: storage, defaults: defaults, cloudTransport: server)
+        #expect(reopened.mode == .standard)
+        #expect(reopened.event == "444")
+        #expect(reopened.trainingEvent == "333.oll")
+        let syncedRecords = try await server.fetch()
+        #expect(syncedRecords.count == remoteRecords.count)
+        #expect(remoteRecords.allSatisfy { syncedRecords.contains($0) })
+        #expect(await server.batchSizes == [remoteRecords.count])
     }
 
     @MainActor
@@ -631,16 +684,19 @@ struct ResultsSyncTests {
         phone.requestCloudSync()
         try await waitForSync(phone) { if case .synced = $0 { true } else { false } }
 
+        let groupID = try #require(phone.currentGroup?.id)
+        let phoneAssist = AssistPreferences(event: phone.event, groupID: groupID, defaults: phoneDefaults)
         await server.interruptAccountCheckAfterUpload()
-        phone.standardEvent = "222"
+        let key = phoneAssist.saveMethod(.xcross)
+        phone.preferenceDidChange(key)
         try await waitForSync(phone) { if case .failed(.network) = $0 { true } else { false } }
-        let firstPreference = SyncedMetadata.preference(key: "scramble.standard", values: ["222"])
+        let firstPreference = SyncedMetadata.preference(key: key, values: [AssistMethod.xcross.rawValue])
         let firstRecords = try await server.fetch()
         let firstUpload = try #require(firstRecords.first { $0.id == firstPreference.id })
         #expect(firstUpload.metadata == firstPreference)
 
         let reopened = TimerModel(storage: phoneStorage, defaults: phoneDefaults, cloudTransport: server)
-        reopened.standardEvent = "444"
+        reopened.preferenceDidChange(phoneAssist.saveMethod(.eoline))
         try await waitForSync(reopened) { if case .synced = $0 { true } else { false } }
         let secondRecords = try await server.fetch()
         let secondUpload = try #require(secondRecords.first { $0.id == firstPreference.id })
@@ -650,8 +706,8 @@ struct ResultsSyncTests {
                                 defaults: tabletDefaults, cloudTransport: server)
         tablet.requestCloudSync()
         try await waitForSync(tablet) { if case .synced = $0 { true } else { false } }
-        #expect(reopened.event == "444")
-        #expect(tablet.event == "444")
+        #expect(phoneDefaults.string(forKey: key) == AssistMethod.eoline.rawValue)
+        #expect(tabletDefaults.string(forKey: key) == AssistMethod.eoline.rawValue)
     }
 
     @MainActor
