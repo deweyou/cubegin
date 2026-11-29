@@ -449,7 +449,7 @@ struct ContentView: View {
         let readoutAreaHeight = max(0, contentHeight - toolbarHeight)
         let timerFontSize = max(1, min(106, readoutAreaHeight * 0.34))
         let numberHeight = timerFontSize * 1.2
-        let readoutY = readoutAreaHeight * 0.45
+        let readoutY = readoutAreaHeight * 0.40
 
         return VStack(spacing: 0) {
             Group {
