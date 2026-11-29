@@ -1,10 +1,12 @@
 import SwiftUI
 
 struct AssistScramble: Identifiable {
+    enum Placement { case sheet, windowPanel, foldedPanel }
+
     let event: String
     let groupID: String
     let algorithm: String
-    let usesDuoModal: Bool
+    let placement: Placement
 
     var id: String { algorithm }
 }
@@ -57,6 +59,7 @@ struct AssistPreferences {
 struct AssistFormulaModal: View {
     let scramble: AssistScramble
     let onPreferencesChanged: (String) -> Void
+    var onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -66,10 +69,12 @@ struct AssistFormulaModal: View {
             let height = max(0, min(640, geometry.size.height - 2 * margin))
             ZStack {
                 Color.black.opacity(0.28)
-                    .ignoresSafeArea()
-                    .onTapGesture { dismiss() }
+                    .ignoresSafeArea(edges: scramble.placement == .foldedPanel ? [] : .all)
+                    .onTapGesture {
+                        if let onClose { onClose() } else { dismiss() }
+                    }
                     .accessibilityHidden(true)
-                AssistFormulaView(scramble: scramble, onPreferencesChanged: onPreferencesChanged)
+                AssistFormulaView(scramble: scramble, onPreferencesChanged: onPreferencesChanged, onClose: onClose)
                     .frame(width: width, height: height)
                     .clipShape(.rect(cornerRadius: 28))
             }
@@ -87,6 +92,7 @@ struct AssistFormulaView: View {
     let methods: [AssistMethod]
     private let preferences: AssistPreferences
     private let onPreferencesChanged: (String) -> Void
+    private let onClose: (() -> Void)?
     @State private var method: AssistMethod
     @State private var search: Search = .loading
     @State private var retryCount = 0
@@ -98,9 +104,10 @@ struct AssistFormulaView: View {
         case failed
     }
 
-    init(scramble: AssistScramble, onPreferencesChanged: @escaping (String) -> Void) {
+    init(scramble: AssistScramble, onPreferencesChanged: @escaping (String) -> Void, onClose: (() -> Void)? = nil) {
         self.scramble = scramble
         self.onPreferencesChanged = onPreferencesChanged
+        self.onClose = onClose
         let methods = AssistMethod.available(for: scramble.event)
         self.methods = methods
         let preferences = AssistPreferences(event: scramble.event, groupID: scramble.groupID)
@@ -121,11 +128,15 @@ struct AssistFormulaView: View {
                 methodSection
                 solutionsSection
             }
+            .contentMargins(.top, scramble.placement == .foldedPanel ? 8 : nil, for: .scrollContent)
+            .listSectionSpacing(scramble.placement == .foldedPanel ? .custom(12) : .default)
             .navigationTitle(language.text("辅助公式", "Formula hints"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(language.text("完成", "Done")) { dismiss() }
+                    Button(language.text("完成", "Done")) {
+                        if let onClose { onClose() } else { dismiss() }
+                    }
                 }
             }
         }
