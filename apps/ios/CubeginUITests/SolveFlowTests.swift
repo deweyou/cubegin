@@ -1655,6 +1655,10 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
         try XCTSkipUnless(usesFoldedTimer(in: app, readout: timer), "Run with the Duo partially unfolded in portrait.")
 
+        XCTAssertFalse(summary.exists)
+        XCTAssertTrue(diagram.exists)
+        let diagramBeforeSolve = diagram.frame
+
         let touch = timerTouchTarget(timer)
         touch.tap()
         XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
@@ -1666,6 +1670,13 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertLessThan(scramble.frame.maxY, summary.frame.minY)
         XCTAssertLessThan(scramble.frame.maxY, diagram.frame.minY)
         XCTAssertLessThan(summary.frame.maxX, diagram.frame.minX)
+        let leftEdge = app.buttons["Event"].frame.minX
+        let rightEdge = app.frame.maxX - (leftEdge - app.frame.minX)
+        XCTAssertEqual(summary.frame.minX, leftEdge, accuracy: 1)
+        XCTAssertEqual(diagram.frame.maxX, rightEdge, accuracy: 1)
+        XCTAssertEqual(diagramBeforeSolve.maxX, rightEdge, accuracy: 1)
+        XCTAssertEqual(diagramBeforeSolve.maxY, diagram.frame.maxY, accuracy: 1)
+        XCTAssertEqual(elements["timer-summary.best"].frame.maxY, diagram.frame.maxY, accuracy: 1)
         XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
     }
 
