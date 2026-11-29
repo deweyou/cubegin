@@ -1593,7 +1593,11 @@ final class SolveFlowTests: XCTestCase {
         toolbarGap.tap()
         XCTAssertEqual(timer.label, "Start timer")
 
+        let projectFrame = project.frame
         project.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.82)).tap()
+        let standardTab = app.buttons["event.mode.standard"]
+        XCTAssertTrue(standardTab.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(standardTab.frame.minY, projectFrame.maxY)
         let threeByThree = app.buttons["event.choice.333"]
         XCTAssertTrue(threeByThree.waitForExistence(timeout: 5))
         threeByThree.tap()
