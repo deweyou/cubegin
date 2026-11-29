@@ -26,6 +26,7 @@ on:
       - 'scripts/verify-rust-packages.mjs'
       - 'scripts/artifact-metadata.test.mjs'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -50,12 +51,17 @@ on:
       - 'scripts/artifact-metadata.test.mjs'
   merge_group:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: rust-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -64,7 +70,8 @@ env:
 
 jobs:
   rust:
-    name: Rust lint, unit tests and solver replay
+    if: ${{ !github.event.pull_request.draft }}
+    name: Rust checks and core tests
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -78,10 +85,16 @@ jobs:
         with:
           node-version: 24
       - name: Formatting, lint and workspace unit tests
+        if: github.event_name != 'push'
         run: cargo xtask check
+      - name: Puzzle, scramble and solver smoke tests
+        if: github.event_name == 'push'
+        run: cargo test -p cubegin-puzzle -p cubegin-scramble -p cubegin-solver --lib --locked
       - name: Full 4x4 and FTO solver replay
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         run: cargo test --release -p cubegin-solver --locked -- --ignored
   rust_packages:
+    if: inputs.full || github.event_name == 'workflow_dispatch'
     name: Rust packages
     runs-on: ubuntu-24.04
     timeout-minutes: 40

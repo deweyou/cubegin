@@ -44,6 +44,7 @@ on:
       - 'scripts/build-web.mjs'
       - 'scripts/verify-packages.mjs'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -86,12 +87,17 @@ on:
       - 'scripts/verify-packages.mjs'
   merge_group:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: web-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -100,7 +106,8 @@ env:
 
 jobs:
   web:
-    name: Web SDK build, unit and package tests
+    if: ${{ !github.event.pull_request.draft }}
+    name: Web SDK build and unit tests
     # Keep Darwin screenshot baselines on macOS / arm64.
     runs-on: macos-15
     timeout-minutes: 40
@@ -118,14 +125,21 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+        if: github.event_name != 'push'
       - run: cargo install wasm-bindgen-cli --version 0.2.126 --locked
+      - name: Build WASM
+        if: ${{ !(inputs.full || github.event_name == 'workflow_dispatch') }}
+        run: cargo xtask build-sdk web
       - name: Build WASM and verify isolated npm consumer
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         run: cargo xtask verify-packages
       - name: Type checks and actual WASM unit tests
+        if: github.event_name != 'push'
         run: |
           pnpm check
           pnpm test
       - uses: actions/upload-artifact@v4
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         with:
           name: web-candidate
           path: |
@@ -136,6 +150,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
+        if: inputs.full || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         with:
           name: web-e2e-input
           path: |
@@ -145,8 +160,9 @@ jobs:
           retention-days: 1
 
   web_e2e:
+    if: inputs.full || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: web
-    name: Web browser E2E
+    name: ${{ (inputs.full || github.event_name == 'workflow_dispatch') && 'Web browser E2E' || 'Web browser P0 smoke' }}
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -165,10 +181,17 @@ jobs:
       - name: Build the website using the verified SDK
         run: pnpm --filter @cubegin/web generate
       - name: Browser E2E and screenshot comparisons
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         env:
           CUBEGIN_TEST_STATIC: '1'
           WRANGLER_SEND_METRICS: 'false'
         run: pnpm test:e2e
+      - name: Generate a scramble and replay a solution
+        if: github.event_name == 'push'
+        env:
+          CUBEGIN_TEST_STATIC: '1'
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm test:e2e --grep @p0
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

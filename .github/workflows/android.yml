@@ -36,6 +36,7 @@ on:
       - 'scripts/build-android.mjs'
       - 'scripts/verify-android-package.mjs'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -70,12 +71,17 @@ on:
       - 'scripts/verify-android-package.mjs'
   merge_group:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: android-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -84,7 +90,8 @@ env:
 
 jobs:
   android:
-    name: Kotlin tests and Android build
+    if: ${{ !github.event.pull_request.draft }}
+    name: Kotlin tests and Android SDK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -106,13 +113,24 @@ jobs:
           # The retired SDK "tools" package is no longer available.
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
-      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Kotlin host unit tests
+        if: ${{ !(inputs.full || github.event_name == 'workflow_dispatch') }}
+        run: |
+          node scripts/build-native.mjs
+          sdk/android/gradlew -p sdk/android :library:testReleaseUnitTest
+      - name: Install the Android NDK and cargo-ndk
+        if: inputs.full || github.event_name == 'workflow_dispatch'
+        run: |
+          sdkmanager 'ndk;28.2.13676358'
+          cargo install cargo-ndk --version 4.1.2 --locked
       - name: Build AAR, run Kotlin unit tests and verify isolated Maven consumer
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           cargo xtask build-sdk android
       - uses: actions/upload-artifact@v4
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         with:
           name: android-candidate
           path: |

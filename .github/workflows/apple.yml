@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/apple.yml'
       - 'scripts/test-ios-simulator.sh'
+      - 'scripts/prepare-ios-simulator.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -46,9 +47,11 @@ on:
       - 'scripts/verify-swift-package.mjs'
       - 'scripts/test-swift.mjs'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/apple.yml'
       - 'scripts/test-ios-simulator.sh'
+      - 'scripts/prepare-ios-simulator.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -90,12 +93,17 @@ on:
       - 'scripts/test-swift.mjs'
   merge_group:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: apple-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -104,6 +112,7 @@ env:
 
 jobs:
   apple_build:
+    if: ${{ !github.event.pull_request.draft }}
     name: Apple SDK build
     runs-on: macos-15
     timeout-minutes: 35
@@ -148,6 +157,7 @@ jobs:
           retention-days: 14
 
   apple_package:
+    if: inputs.full || github.event_name == 'workflow_dispatch'
     needs: apple_build
     name: Apple SDK package and isolated consumers
     runs-on: macos-15
@@ -181,6 +191,7 @@ jobs:
           retention-days: 14
 
   ios_release:
+    if: inputs.full || github.event_name == 'workflow_dispatch'
     needs: apple_build
     name: iOS App (release)
     runs-on: macos-15
@@ -202,9 +213,9 @@ jobs:
 
   ios_simulator_build:
     needs: apple_build
-    name: iOS Simulator test build
+    name: ${{ (inputs.full || github.event_name == 'workflow_dispatch') && 'iOS Simulator test build' || (github.event_name == 'push' && 'iOS App P0 smoke' || 'iOS App unit tests') }}
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
@@ -220,12 +231,33 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData/app-tests ARCHS=arm64 \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build-for-testing
+      - name: Run unit tests or P0 smoke
+        if: ${{ !(inputs.full || github.event_name == 'workflow_dispatch') }}
+        working-directory: apps/ios
+        env:
+          TEST_SUITE: ${{ github.event_name == 'push' && 'p0' || 'unit' }}
+          CUBEGIN_TEST_PRODUCTS: DerivedData/app-tests/Build/Products
+        run: |
+          simulator=$(bash ../../scripts/prepare-ios-simulator.sh)
+          bash ../../scripts/test-ios-simulator.sh "$TEST_SUITE" \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            -resultBundlePath "DerivedData/AppTests-$TEST_SUITE.xcresult"
+      - name: Upload quick App test results
+        if: ${{ !cancelled() && !(inputs.full || github.event_name == 'workflow_dispatch') && hashFiles('apps/ios/DerivedData/AppTests-*.xcresult/Info.plist') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-results-quick
+          path: apps/ios/DerivedData/AppTests-*.xcresult/
+          if-no-files-found: error
+          retention-days: 14
       - name: Archive simulator test products
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         working-directory: apps/ios/DerivedData/app-tests/Build/Products
         run: |
           tar -czf "$GITHUB_WORKSPACE/ios-simulator-test-products.tar.gz" ./*.xctestrun \
             Debug-iphonesimulator/cubegin.app Debug-iphonesimulator/CubeginUITests-Runner.app
       - uses: actions/upload-artifact@v4
+        if: inputs.full || github.event_name == 'workflow_dispatch'
         with:
           name: ios-simulator-test-products
           path: ios-simulator-test-products.tar.gz
@@ -234,6 +266,7 @@ jobs:
           retention-days: 14
 
   ios_simulator_tests:
+    if: inputs.full || github.event_name == 'workflow_dispatch'
     needs: ios_simulator_build
     name: iOS App (${{ matrix.shard }})
     strategy:
@@ -256,33 +289,16 @@ jobs:
       - name: Prepare iPhone simulator
         id: simulator
         run: |
-          runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
-          device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
-          if ! xcrun simctl list runtimes --json | jq -e --arg runtime "$runtime" \
-            'any(.runtimes[]; .identifier == $runtime and .isAvailable)' >/dev/null; then
-            xcodebuild -downloadPlatform iOS -buildVersion 26.2 -architectureVariant arm64
-          fi
-          simulator=$(xcrun simctl list devices available --json | jq -r --arg runtime "$runtime" --arg type "$device_type" \
-            'first(.devices[$runtime][]? | select(.deviceTypeIdentifier == $type) | .udid) // empty')
-          if [[ -z "$simulator" ]]; then
-            simulator=$(xcrun simctl create 'Cubegin iPhone 17 Pro' "$device_type" "$runtime")
-          fi
-          xcrun simctl bootstatus "$simulator" -b
+          simulator=$(bash scripts/prepare-ios-simulator.sh)
           echo "id=$simulator" >> "$GITHUB_OUTPUT"
       - name: Run assigned App tests
         working-directory: apps/ios
         env:
           SHARD: ${{ matrix.shard }}
           SIMULATOR: ${{ steps.simulator.outputs.id }}
+          CUBEGIN_TEST_PRODUCTS: DerivedData/test-products
         run: |
-          shopt -s nullglob
-          plans=(DerivedData/test-products/*.xctestrun)
-          if [[ "${#plans[@]}" != 1 ]]; then
-            echo 'Expected exactly one .xctestrun in the simulator test products' >&2
-            exit 1
-          fi
           bash ../../scripts/test-ios-simulator.sh "$SHARD" \
-            -xctestrun "${plans[0]}" \
             -destination "platform=iOS Simulator,id=$SIMULATOR" \
             -resultBundlePath "DerivedData/AppTests-$SHARD.xcresult"
       - name: Upload App test results
