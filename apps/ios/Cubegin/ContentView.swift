@@ -413,7 +413,7 @@ struct ContentView: View {
 
                 HStack(spacing: rowSpacing) {
                     TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
-                                 twoColumns: true, usesLargeType: true)
+                                 twoColumns: true, textSize: .medium)
                         .frame(width: summaryWidth, alignment: .leading)
                     scrambleDiagram(alignment: .center)
                         .frame(width: max(0, width - summaryWidth - rowSpacing), height: footerHeight)
@@ -667,7 +667,7 @@ struct ContentView: View {
                         .frame(width: summaryWidth, height: summaryHeight)
                         .overlay(alignment: .bottomLeading) {
                             TimerSummary(model: model, height: summaryHeight, scoreCelebration: scoreCelebration,
-                                         usesLargeType: usesLargeSummary)
+                                         textSize: usesLargeSummary ? .large : .compact)
                                 .frame(width: summaryTextWidth)
                                 .opacity(usesLargeSummary ? 0.8 : 1)
                         }
@@ -1733,15 +1733,18 @@ private struct ScoreCelebration {
 }
 
 private struct TimerSummary: View {
+    enum TextSize { case compact, medium, large }
+
     let model: TimerModel
     let height: CGFloat
     let scoreCelebration: ScoreCelebration?
     var twoColumns = false
-    var usesLargeType = false
+    var textSize: TextSize = .compact
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var preferredFontSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .callout) private var mediumFontSize: CGFloat = 16
     @ScaledMetric(relativeTo: .title3) private var largeFontSize: CGFloat = 20
 
     private static let averageKinds: [SolveAverage] = [.mo3, .ao5, .ao12]
@@ -1781,8 +1784,12 @@ private struct TimerSummary: View {
             }
         }
 
-        let preferredSize = usesLargeType ? largeFontSize : preferredFontSize
-        let maximumRowHeight = usesLargeType ? preferredSize / 0.76 : 20
+        let preferredSize = switch textSize {
+        case .compact: preferredFontSize
+        case .medium: mediumFontSize
+        case .large: largeFontSize
+        }
+        let maximumRowHeight = textSize == .compact ? 20 : preferredSize / 0.76
         let rowHeight = min(maximumRowHeight, height / (twoColumns ? 3 : 6))
         let fontSize = min(preferredSize, rowHeight * 0.76)
 
