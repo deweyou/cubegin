@@ -2169,6 +2169,10 @@ struct EventPicker: View {
             guard !model.isPressing else { return }
             browsingMode = model.mode
             expandedTrainingGroups.removeAll()
+            if browsingMode == .training,
+               let choice = ScrambleCatalog.training.first(where: { $0.id == model.event }) {
+                expandedTrainingGroups.insert(choice.group(in: language))
+            }
             isPresented = true
         }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
@@ -2183,23 +2187,30 @@ struct EventPicker: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
-                List {
-                    if browsingMode == .standard {
-                        ForEach(ScrambleCatalog.standard, content: projectRow)
-                    } else {
-                        ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
-                            trainingGroupRow(group)
-                            if expandedTrainingGroups.contains(group) {
-                                ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
-                                    projectRow(choice)
-                                        .padding(.leading, 16)
+                ScrollViewReader { scroll in
+                    List {
+                        if browsingMode == .standard {
+                            ForEach(ScrambleCatalog.standard, content: projectRow)
+                        } else {
+                            ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
+                                trainingGroupRow(group)
+                                if expandedTrainingGroups.contains(group) {
+                                    ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
+                                        projectRow(choice)
+                                            .padding(.leading, 16)
+                                    }
                                 }
                             }
                         }
                     }
+                    .id(browsingMode)
+                    .listStyle(.plain)
+                    .onAppear {
+                        if browsingMode == model.mode {
+                            scroll.scrollTo(model.event, anchor: .center)
+                        }
+                    }
                 }
-                .id(browsingMode)
-                .listStyle(.plain)
             }
             .frame(width: 300)
             .frame(idealHeight: maximumPopoverHeight, maxHeight: maximumPopoverHeight)
@@ -2252,6 +2263,7 @@ struct EventPicker: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(choice.id == model.event ? .isSelected : [])
         .accessibilityIdentifier("event.choice.\(choice.id)")
+        .id(choice.id)
     }
 
     static func projectButton(event: String, language: AppLanguage, large: Bool,
