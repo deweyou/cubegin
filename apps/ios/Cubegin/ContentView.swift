@@ -246,7 +246,8 @@ struct ContentView: View {
             if !focused { model.cancelPress(.keyboard) }
         }
         .onChange(of: solveToDelete?.id) { _, id in
-            if id == nil { resumeTimerInput() }
+            // The system alert consumes the dismissal touch.
+            if id == nil, isTimerActive { hasTimerKeyboardFocus = true }
         }
 #if DEBUG
         .task {

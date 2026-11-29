@@ -2224,7 +2224,31 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
         touch.tap()
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
-        XCTAssertEqual(app.descendants(matching: .any)["timer-summary.count"].value as? String, "2 / 2")
+        let summary = app.descendants(matching: .any)["timer-summary.count"]
+        XCTAssertEqual(summary.value as? String, "2 / 2")
+
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        let location = readout.frame
+        let screen = app.frame
+        let timerCenter = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: location.midX - screen.minX, dy: location.midY - screen.minY
+        ))
+        delete.tap()
+        let confirmDelete = confirmation.buttons["Delete"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" {
+            // The system alert on the inner display overlaps the timer until its dismissal completes.
+            XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+            touch.tap()
+        } else {
+            timerCenter.tap()
+        }
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5),
+                      "The first touch after confirming deletion must start timing")
+        touch.tap()
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        XCTAssertEqual(summary.value as? String, "2 / 2")
     }
 
     @MainActor
