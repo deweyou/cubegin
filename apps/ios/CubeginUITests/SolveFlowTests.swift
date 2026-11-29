@@ -1602,10 +1602,20 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(threeByThree.waitForExistence(timeout: 5))
         threeByThree.tap()
         XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let diagramFrame = diagram.frame
         hints.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.82)).tap()
-        let done = app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        done.tap()
+        let panel = app.navigationBars["Formula hints"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(panel.frame.minY, app.frame.midY)
+        let firstSolution = elements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "assist.solution.")).firstMatch
+        XCTAssertTrue(firstSolution.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(firstSolution.frame.minY, app.frame.midY)
+        XCTAssertTrue(scramble.exists)
+        XCTAssertEqual(diagram.frame, diagramFrame)
+        XCTAssertFalse(timer.exists)
+
+        app.buttons["Done"].tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
         XCTAssertEqual(summary.value as? String, "12 / 12")
     }

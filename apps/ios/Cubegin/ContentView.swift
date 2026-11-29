@@ -154,6 +154,7 @@ struct ContentView: View {
         .onChange(of: isTimerActive, initial: true) { _, active in
             hasTimerKeyboardFocus = active && assistScramble == nil
             if !active {
+                if assistScramble?.placement == .foldedPanel { closeFoldedAssist() }
                 model.cancelPress()
                 model.endInspection()
                 isInTimerCancelZone = false
@@ -184,7 +185,7 @@ struct ContentView: View {
                 if isTimerActive { hasTimerKeyboardFocus = true }
             }
         }
-        .sheet(item: assistPresentation(onDuo: false), onDismiss: resumeTimerInput) { scramble in
+        .sheet(item: assistPresentation(for: .sheet), onDismiss: resumeTimerInput) { scramble in
             if UIDevice.current.userInterfaceIdiom == .pad {
                 AssistFormulaView(scramble: scramble, onPreferencesChanged: model.preferenceDidChange)
                     .presentationSizing(.form)
@@ -192,7 +193,7 @@ struct ContentView: View {
                 AssistFormulaView(scramble: scramble, onPreferencesChanged: model.preferenceDidChange)
             }
         }
-        .fullScreenCover(item: assistPresentation(onDuo: true), onDismiss: resumeTimerInput) { scramble in
+        .fullScreenCover(item: assistPresentation(for: .windowPanel), onDismiss: resumeTimerInput) { scramble in
             AssistFormulaModal(scramble: scramble, onPreferencesChanged: model.preferenceDidChange)
                 .presentationBackground(.clear)
         }
@@ -255,11 +256,16 @@ struct ContentView: View {
         }
 #endif
     }
-    private func assistPresentation(onDuo: Bool) -> Binding<AssistScramble?> {
+    private func assistPresentation(for placement: AssistScramble.Placement) -> Binding<AssistScramble?> {
         Binding(
-            get: { assistScramble?.usesDuoModal == onDuo ? assistScramble : nil },
-            set: { if $0 == nil, assistScramble?.usesDuoModal == onDuo { assistScramble = nil } }
+            get: { assistScramble?.placement == placement ? assistScramble : nil },
+            set: { if $0 == nil, assistScramble?.placement == placement { assistScramble = nil } }
         )
+    }
+
+    private func closeFoldedAssist() {
+        assistScramble = nil
+        resumeTimerInput()
     }
 
     private func resumeTimerInput() {
@@ -336,6 +342,13 @@ struct ContentView: View {
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measuredFrame in
                 if !showsTimingLayout { idlePageFrame = measuredFrame }
+            }
+            .onChange(of: fold != nil) { _, _ in
+                if assistScramble?.placement == .foldedPanel {
+                    closeFoldedAssist()
+                } else {
+                    assistScramble = nil
+                }
             }
         }
         .task(id: confettiBurst?.start) {
@@ -452,13 +465,15 @@ struct ContentView: View {
         let timerFontSize = max(1, min(106, readoutAreaHeight * 0.34))
         let numberHeight = timerFontSize * 1.2
         let readoutY = readoutAreaHeight * 0.40
+        let foldedAssist = assistScramble?.placement == .foldedPanel ? assistScramble : nil
 
-        return VStack(spacing: 0) {
+        let timerPanel = VStack(spacing: 0) {
             Group {
                 if showsTimingLayout {
                     Color.clear
                 } else {
-                    phoneControls(targetWidth: 80, height: targetHeight, projectPopoverHeight: projectPopoverHeight)
+                    phoneControls(targetWidth: 80, height: targetHeight, projectPopoverHeight: projectPopoverHeight,
+                                  assistPlacement: .foldedPanel)
                         .padding(.horizontal, horizontalPadding)
                 }
             }
@@ -483,6 +498,16 @@ struct ContentView: View {
                 cancelHint(atLowerDisplay: true)
             }
         }
+
+        return Group {
+            if let foldedAssist {
+                AssistFormulaModal(scramble: foldedAssist, onPreferencesChanged: model.preferenceDidChange,
+                                   onClose: closeFoldedAssist)
+            } else {
+                timerPanel
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private func landscapePage(frame: CGRect, timerFrame: CGRect, screenCenter: CGPoint) -> some View {
@@ -850,13 +875,14 @@ struct ContentView: View {
     }
 
     private func phoneControls(targetWidth: CGFloat, height: CGFloat,
-                               projectPopoverHeight: CGFloat = EventPicker.defaultPopoverHeight) -> some View {
+                               projectPopoverHeight: CGFloat = EventPicker.defaultPopoverHeight,
+                               assistPlacement: AssistScramble.Placement? = nil) -> some View {
         HStack(spacing: 0) {
             EventPicker(model: model, isPresented: $showsProjectList,
                         minimumTargetWidth: targetWidth, minimumTargetHeight: height,
                         maximumPopoverHeight: projectPopoverHeight)
             Spacer(minLength: 12)
-            trailingControls(targetWidth: targetWidth, height: height)
+            trailingControls(targetWidth: targetWidth, height: height, placement: assistPlacement)
         }
         .frame(height: height)
         .disabled(model.busy || isTiming)
@@ -1255,9 +1281,10 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func trailingControls(targetWidth: CGFloat, height: CGFloat) -> some View {
+    private func trailingControls(targetWidth: CGFloat, height: CGFloat, placement: AssistScramble.Placement? = nil) -> some View {
         if canShowAssist {
-            assistButton(targetWidth: targetWidth, height: height)
+            let assistPlacement = placement ?? (isDuoInnerDisplay || isDuoOuterDisplay ? .windowPanel : .sheet)
+            assistButton(targetWidth: targetWidth, height: height, placement: assistPlacement)
         }
     }
 
@@ -1318,7 +1345,7 @@ struct ContentView: View {
         .accessibilityIdentifier("timer.celebration-toast")
     }
 
-    private func assistButton(targetWidth: CGFloat, height: CGFloat) -> some View {
+    private func assistButton(targetWidth: CGFloat, height: CGFloat, placement: AssistScramble.Placement) -> some View {
         Button {
             guard !model.isPressing, let algorithm = model.scramble?.algorithm else { return }
             model.cancelPress()
@@ -1327,7 +1354,7 @@ struct ContentView: View {
             assistScramble = AssistScramble(event: model.event,
                                             groupID: model.currentGroup?.id ?? SolveGroup.initialID(for: model.event),
                                             algorithm: algorithm,
-                                            usesDuoModal: isDuoInnerDisplay || isDuoOuterDisplay)
+                                            placement: placement)
             AppTelemetry.record(.featureUsed(.assistOpened))
         } label: {
             Image(systemName: "sparkles")
