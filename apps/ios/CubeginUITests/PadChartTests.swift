@@ -9,7 +9,7 @@ final class PadChartTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
         app.launch()
 
         let project = app.buttons["Event"]
@@ -72,7 +72,10 @@ final class PadChartTests: XCTestCase {
         }
         attachScreenshot("iPad top bar long training project")
         project.tap()
-        XCTAssertTrue(app.buttons["event.mode.training"].waitForExistence(timeout: 5))
+        XCTAssertTrue(training.waitForExistence(timeout: 5))
+        XCTAssertTrue(training.isSelected)
+        XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(choice.isSelected)
     }
 
     @MainActor

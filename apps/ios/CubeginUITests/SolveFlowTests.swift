@@ -439,7 +439,8 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
 
         for (event, expected) in [("333.easy_xcross", "XCross(D)"), ("333.pll", nil)] {
-            app.launchArguments = ["-app.language", "en", "-scramble.standard", "333", "-scramble.training", event]
+            app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard",
+                                   "-scramble.standard", "333", "-scramble.training", event]
             app.launch()
 
             let project = app.buttons["Event"]
@@ -467,6 +468,14 @@ final class SolveFlowTests: XCTestCase {
             XCTAssertTrue(row.isHittable)
             row.tap()
             XCTAssertEqual(project.value as? String, "3x3x3 CFOP · \(projectName)")
+
+            XCTAssertTrue(project.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+            project.tap()
+            XCTAssertTrue(training.waitForExistence(timeout: 5))
+            XCTAssertTrue(training.isSelected)
+            XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(row.isSelected)
+            row.tap()
 
             let hints = app.buttons["timer.formula-hints"]
             if let expected {
@@ -1885,7 +1894,7 @@ final class SolveFlowTests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "222"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "sq1"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["side-nav.home"].waitForExistence(timeout: 5))
@@ -1893,19 +1902,18 @@ final class SolveFlowTests: XCTestCase {
 
         let picker = app.buttons["Event"]
         picker.tap()
-        let firstEvent = app.buttons["3x3x3"]
-        XCTAssertTrue(firstEvent.waitForExistence(timeout: 5))
+        let selected = app.buttons["event.choice.sq1"]
+        XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(selected.isSelected)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Landscape Event Picker"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        XCTAssertTrue(firstEvent.isHittable, "The top event must be visible when the picker opens")
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.exists)
         XCTAssertLessThanOrEqual(list.frame.maxY, app.frame.maxY, "The scroll viewport must fit on screen")
-        let initialFirstEventY = firstEvent.frame.minY
         let viewport = list.frame.intersection(app.frame)
-        XCTAssertFalse(viewport.isEmpty)
+        XCTAssertTrue(viewport.contains(selected.frame), "The selected row must be fully visible when the picker opens")
         // XCTest can report an empty hittable frame for the collection in landscape.
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let top = origin.withOffset(CGVector(
@@ -1916,16 +1924,11 @@ final class SolveFlowTests: XCTestCase {
             dx: viewport.midX - app.frame.minX,
             dy: viewport.minY + viewport.height * 0.75 - app.frame.minY
         ))
-        bottom.press(forDuration: 0.05, thenDragTo: top)
-        if firstEvent.exists {
-            XCTAssertLessThan(firstEvent.frame.minY, initialFirstEventY)
-        }
-        for _ in 0..<4 {
+        let firstEvent = app.buttons["event.choice.333"]
+        for _ in 0..<8 where !firstEvent.isHittable {
             top.press(forDuration: 0.05, thenDragTo: bottom)
-            if firstEvent.isHittable && abs(firstEvent.frame.minY - initialFirstEventY) <= 1 { break }
         }
         XCTAssertTrue(firstEvent.isHittable)
-        XCTAssertEqual(firstEvent.frame.minY, initialFirstEventY, accuracy: 1)
         firstEvent.tap()
         XCTAssertEqual(picker.value as? String, "3x3x3")
     }
