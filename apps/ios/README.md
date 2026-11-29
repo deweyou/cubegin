@@ -21,7 +21,7 @@ In **Settings → About**, read the [changelog](CHANGELOG.md) offline or check f
 
 Optional WCA inspection includes 8- and 12-second voice calls and automatic inspection penalties. Release to enter inspection or start the solve without waiting for the configured hold delay.
 
-On a partially folded iPhone Duo in portrait, read the scramble and time above the fold and use the lower half to start or stop the timer.
+On a partially folded iPhone Duo in portrait, the scramble, summary and diagram are above the fold. The timer and its controls are below.
 
 Use Settings → General → Sync to sync results, groups, and supported settings across devices signed into the same iCloud account. Supported settings include formula hint preferences. Each device remembers its own selected puzzle event. The Sync screen shows upload progress for pending changes and the last successful sync time.
 

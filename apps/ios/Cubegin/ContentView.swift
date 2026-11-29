@@ -308,7 +308,7 @@ struct ContentView: View {
             let usesDuoWideLayout = isLandscape && isDuoInnerDisplay
             Group {
                 if let fold {
-                    foldedPortraitPage(frame: frame, fold: fold)
+                    foldedPortraitPage(frame: frame, timerFrame: timerFrame, fold: fold)
                 } else if usesDuoWideLayout {
                     page(frame: frame.inset(by: UIEdgeInsets(top: 0, left: 0, bottom: 0, right: trailingNavigationWidth)),
                          timerFrame: timerFrame.inset(by: UIEdgeInsets(top: 0, left: 0, bottom: 0, right: trailingNavigationWidth)),
@@ -393,131 +393,92 @@ struct ContentView: View {
         }
     }
 
-    private func foldedPortraitPage(frame: CGRect, fold: CGRect) -> some View {
-        let size = frame.size
-        let padding: CGFloat = 16
+    private func foldedPortraitPage(frame: CGRect, timerFrame: CGRect, fold: CGRect) -> some View {
+        let padding: CGFloat = 20
         let foldClearance: CGFloat = 8
-        let rowSpacing: CGFloat = 8
-        let width = max(1, size.width - 2 * padding)
+        let rowSpacing: CGFloat = 12
+        let width = max(1, frame.width - 2 * padding)
         let upperHeight = max(0, fold.minY - 2 * foldClearance)
-        let lowerHeight = max(0, size.height - fold.maxY - foldClearance)
-        let formulaFraction = model.mode == .standard && model.event == "minx" ? 0.42 : 0.28
-        let formulaHeight = upperHeight * formulaFraction
-        let footerHeight = min(140, lowerHeight * 0.38)
-        let summaryWidth = min(144, width * 0.38)
-        let diagramWidth = max(0, width - summaryWidth - 12)
-        let timerHeight = max(0, upperHeight - formulaHeight - 2 * rowSpacing)
-        let centersReadout = showsTimingLayout
-        let showsSolveActions = !centersReadout && model.lastSolve != nil
-        let actionHeight = showsSolveActions ? compactControlSize + rowSpacing : 0
-        let readoutAreaHeight = timerHeight - actionHeight
-        let preferredTimerFontSize = min(90, upperHeight * 0.26)
-        let timerFontSize = max(1, centersReadout ? preferredTimerFontSize
-                                : min(preferredTimerFontSize, readoutAreaHeight / 1.2))
-        let numberHeight = timerFontSize * 1.2
-        let readoutY = centersReadout ? max(0, (upperHeight - frame.minY) / 2)
-            : upperHeight - timerHeight + readoutAreaHeight / 2
-        let actionCenterY = readoutY + numberHeight / 2 + rowSpacing + compactControlSize / 2
-        let toastHeight = celebrationPillLineHeight + 2 * celebrationPillPadding
-        let controlsBottom = readoutY + numberHeight / 2 + actionHeight
-        let canCenterToast = controlsBottom + toastHeight + 2 * foldClearance <= upperHeight
-        let showsScrambleDetails = !showsTimingLayout
-        let detailsTop = showsTimingLayout ? foldClearance : controlRowHeight + 2 * foldClearance
-        let promptTop = showsScrambleDetails ? detailsTop + footerHeight : 0
-        let promptY = (promptTop + lowerHeight) / 2
-        let positionAnimation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.2)
+        let lowerHeight = max(0, frame.height - fold.maxY - foldClearance)
+        let lowerTop = frame.minY + fold.maxY + foldClearance
+        let toastSpace = celebrationPillLineHeight + 2 * celebrationPillPadding + rowSpacing
+        let footerHeight = min(160, upperHeight * 0.36)
+        let formulaHeight = max(0, upperHeight - footerHeight - rowSpacing - toastSpace)
+        let summaryWidth = width * 0.46
 
         return VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                if !centersReadout {
-                    currentScramble(width: width)
-                        .frame(height: formulaHeight)
-                        .padding(.top, rowSpacing)
-                        .allowsHitTesting(false)
+            VStack(spacing: rowSpacing) {
+                currentScramble(width: width)
+                    .frame(width: width, height: formulaHeight)
+
+                HStack(spacing: rowSpacing) {
+                    TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration,
+                                 twoColumns: true, usesLargeType: true)
+                        .frame(width: summaryWidth, alignment: .leading)
+                    scrambleDiagram(alignment: .center)
+                        .frame(width: max(0, width - summaryWidth - rowSpacing), height: footerHeight)
                 }
-                timerNumber(fontSize: timerFontSize, height: numberHeight)
-                    .frame(width: width)
-                    .animation(positionAnimation) { content in
-                        content.position(x: width / 2, y: readoutY)
-                    }
-                if showsSolveActions {
-                    postSolveControls
-                        .position(x: width / 2, y: actionCenterY)
-                }
+                .frame(width: width, height: footerHeight)
             }
-            .frame(width: width, height: upperHeight)
-            .frame(width: size.width)
-            .overlay(alignment: canCenterToast ? .bottom : .bottomTrailing) {
+            .allowsHitTesting(false)
+            .frame(width: frame.width, height: upperHeight, alignment: .top)
+            .overlay(alignment: .bottom) {
                 celebrationToast
-                    .padding(.trailing, canCenterToast ? 0 : padding)
                     .padding(.bottom, foldClearance)
             }
-            .overlay {
-                celebrationConfetti
-                    .clipped()
-            }
+            .overlay { celebrationConfetti.clipped() }
             .padding(.top, foldClearance)
 
             Color.clear.frame(height: fold.height + 2 * foldClearance)
                 .accessibilityHidden(true)
 
-            ZStack(alignment: .top) {
-                timerTouchSurface(cancelZoneTop: frame.minY + fold.maxY + foldClearance)
-                    .frame(width: size.width, height: lowerHeight)
-                if !showsTimingLayout {
-                    phoneControls
-                        .frame(width: width)
-                        .padding(.top, foldClearance)
-                }
-                HStack(alignment: .top, spacing: 12) {
-                    TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration)
-                        .frame(width: summaryWidth)
-                    scrambleDiagram(alignment: .topTrailing)
-                        .frame(width: diagramWidth * 0.8, height: footerHeight)
-                        .frame(width: diagramWidth, alignment: .trailing)
-                }
-                .frame(width: width, height: footerHeight)
-                .padding(.top, detailsTop)
-                .opacity(showsScrambleDetails ? 1 : 0)
-                .accessibilityHidden(!showsScrambleDetails)
-                .allowsHitTesting(false)
-
-                if let prompt = foldedTimerPrompt {
-                    Text(prompt)
-                        .font(isTiming ? .title3 : .title2.weight(.medium))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(model.hasSettledPress ? Color.green : .secondary)
-                        .padding(.horizontal, padding)
-                        .frame(width: size.width)
-                        .accessibilityIdentifier(isTiming ? "timer.folded-stop" : "timer.folded-prompt")
-                        .animation(positionAnimation) { content in
-                            content.position(x: size.width / 2, y: promptY)
-                        }
-                        .allowsHitTesting(false)
-                }
-
-                if showsCancelHint {
-                    cancelHint(atLowerDisplay: true)
-                }
-            }
-            .frame(width: size.width, height: lowerHeight)
+            foldedTimerPanel(size: CGSize(width: frame.width, height: lowerHeight),
+                             contentHeight: min(lowerHeight, max(0, timerFrame.maxY - lowerTop)),
+                             horizontalPadding: padding, cancelZoneTop: lowerTop)
         }
-        .frame(width: size.width, height: size.height, alignment: .top)
+        .frame(width: frame.width, height: frame.height, alignment: .top)
     }
 
-    private var foldedTimerPrompt: String? {
-        if isTiming { return language.text("轻点停止", "Tap to stop") }
-        guard entryMethod == .timer, isScrambleReady, !isInTimerCancelZone else { return nil }
-        let startsInspection = model.usesInspection && model.inspectionStarted == nil
-        if model.hasSettledPress {
-            return startsInspection ? language.text("松开开始观察", "Release to inspect")
-                : language.text("松开开始计时", "Release to start")
+    private func foldedTimerPanel(size: CGSize, contentHeight: CGFloat,
+                                  horizontalPadding: CGFloat, cancelZoneTop: CGFloat) -> some View {
+        let targetHeight: CGFloat = 56
+        let toolbarTop: CGFloat = 6
+        let toolbarHeight = targetHeight + toolbarTop
+        let readoutAreaHeight = max(0, contentHeight - toolbarHeight)
+        let timerFontSize = max(1, min(106, readoutAreaHeight * 0.34))
+        let numberHeight = timerFontSize * 1.2
+        let readoutY = readoutAreaHeight * 0.45
+
+        return VStack(spacing: 0) {
+            Group {
+                if showsTimingLayout {
+                    Color.clear
+                } else {
+                    phoneControls(targetWidth: 80, height: targetHeight)
+                        .padding(.horizontal, horizontalPadding)
+                }
+            }
+            .frame(height: targetHeight)
+            .padding(.top, toolbarTop)
+
+            ZStack {
+                timerTouchSurface(cancelZoneTop: cancelZoneTop, allowsScrambleSwipes: false)
+                timerNumber(fontSize: timerFontSize, height: numberHeight)
+                    .position(x: size.width / 2, y: readoutY)
+                if !showsTimingLayout && model.lastSolve != nil {
+                    postSolveControls
+                        .position(x: size.width / 2,
+                                  y: readoutY + numberHeight / 2 + 8 + compactControlSize / 2)
+                }
+            }
+            .frame(width: size.width, height: max(0, size.height - toolbarHeight))
         }
-        if startsInspection { return language.text("轻点开始观察", "Tap to inspect") }
-        if model.inspectionStarted != nil || startDelayTenths == 0 {
-            return language.text("轻点开始计时", "Tap to start")
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .overlay(alignment: .top) {
+            if showsCancelHint {
+                cancelHint(atLowerDisplay: true)
+            }
         }
-        return language.text("长按开始", "Hold to start")
     }
 
     private func landscapePage(frame: CGRect, timerFrame: CGRect, screenCenter: CGPoint) -> some View {
@@ -836,10 +797,10 @@ struct ContentView: View {
         }
     }
 
-    private func timerTouchSurface(cancelZoneTop: CGFloat? = nil) -> some View {
+    private func timerTouchSurface(cancelZoneTop: CGFloat? = nil, allowsScrambleSwipes: Bool = true) -> some View {
         TimerTouchSurface(
             isEnabled: canUseTimerInput,
-            scrambleFrame: showsTimingLayout ? .null : scrambleFrame,
+            scrambleFrame: showsTimingLayout || !allowsScrambleSwipes ? .null : scrambleFrame,
             solveControlsFrame: !showsTimingLayout && model.lastSolve != nil ? postSolveControlsFrame : .null,
             canHoldOverControls: { canUseTimerTouch && isScrambleReady && entryMethod == .timer },
             onDown: { feedback, minimumHold in
@@ -881,12 +842,17 @@ struct ContentView: View {
     }
 
     private var phoneControls: some View {
+        phoneControls(targetWidth: headerControlTargetWidth, height: controlRowHeight)
+    }
+
+    private func phoneControls(targetWidth: CGFloat, height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            projectMenu
+            EventPicker(model: model, isPresented: $showsProjectList,
+                        minimumTargetWidth: targetWidth, minimumTargetHeight: height)
             Spacer(minLength: 12)
-            trailingControls
+            trailingControls(targetWidth: targetWidth, height: height)
         }
-        .frame(height: controlRowHeight)
+        .frame(height: height)
         .disabled(model.busy || isTiming)
     }
 
@@ -1278,9 +1244,14 @@ struct ContentView: View {
         }
     }
 #endif
-    @ViewBuilder private var trailingControls: some View {
+    private var trailingControls: some View {
+        trailingControls(targetWidth: headerControlTargetWidth, height: controlRowHeight)
+    }
+
+    @ViewBuilder
+    private func trailingControls(targetWidth: CGFloat, height: CGFloat) -> some View {
         if canShowAssist {
-            assistButton
+            assistButton(targetWidth: targetWidth, height: height)
         }
     }
 
@@ -1341,7 +1312,7 @@ struct ContentView: View {
         .accessibilityIdentifier("timer.celebration-toast")
     }
 
-    private var assistButton: some View {
+    private func assistButton(targetWidth: CGFloat, height: CGFloat) -> some View {
         Button {
             guard !model.isPressing, let algorithm = model.scramble?.algorithm else { return }
             model.cancelPress()
@@ -1357,7 +1328,7 @@ struct ContentView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: controlIconSize, height: controlIconSize)
-                .frame(width: headerControlTargetWidth, height: controlRowHeight, alignment: .trailing)
+                .frame(width: targetWidth, height: height, alignment: .trailing)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2149,6 +2120,7 @@ struct EventPicker: View {
     var large = false
     var titleWidthLimit: CGFloat?
     var minimumTargetWidth = Self.minimumButtonWidth
+    var minimumTargetHeight: CGFloat = 44
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
     @State private var browsingMode = ScrambleMode.standard
@@ -2156,7 +2128,7 @@ struct EventPicker: View {
 
     var body: some View {
         Self.projectButton(event: model.event, language: language, large: large, titleWidthLimit: titleWidthLimit,
-                           minimumTargetWidth: minimumTargetWidth) {
+                           minimumTargetWidth: minimumTargetWidth, minimumTargetHeight: minimumTargetHeight) {
             guard !model.isPressing else { return }
             browsingMode = model.mode
             expandedTrainingGroups.removeAll()
@@ -2247,10 +2219,10 @@ struct EventPicker: View {
 
     static func projectButton(event: String, language: AppLanguage, large: Bool,
                               titleWidthLimit: CGFloat? = nil, minimumTargetWidth: CGFloat = minimumButtonWidth,
-                              action: @escaping () -> Void) -> some View {
+                              minimumTargetHeight: CGFloat = 44, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             projectMenuLabel(event: event, language: language, large: large, titleWidthLimit: titleWidthLimit)
-                .frame(minWidth: minimumTargetWidth, minHeight: 44, alignment: .leading)
+                .frame(minWidth: minimumTargetWidth, minHeight: minimumTargetHeight, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
