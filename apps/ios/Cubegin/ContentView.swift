@@ -438,11 +438,17 @@ struct ContentView: View {
             }
             .allowsHitTesting(false)
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
-            .overlay(alignment: .bottom) {
-                celebrationToast
-                    .padding(.bottom, footerHeight + footerSpacing)
+            .blur(radius: showsTimingLayout ? 18 : 0)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    if showsTimingLayout {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 18)
+                    }
+                }
             }
-            .overlay { celebrationConfetti.clipped() }
+            .accessibilityHidden(showsTimingLayout)
             .padding(.top, foldClearance)
 
             Color.clear.frame(height: fold.height + 2 * foldClearance)
@@ -506,6 +512,11 @@ struct ContentView: View {
                                    onClose: closeFoldedAssist)
             } else {
                 timerPanel
+                    .overlay { celebrationConfetti.clipped() }
+                    .overlay(alignment: .bottom) {
+                        celebrationToast
+                            .padding(.bottom, 24)
+                    }
             }
         }
         .frame(width: size.width, height: size.height)

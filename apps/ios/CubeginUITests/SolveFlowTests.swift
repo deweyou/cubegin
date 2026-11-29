@@ -270,7 +270,7 @@ final class SolveFlowTests: XCTestCase {
         // On hosted simulators, accessibility snapshots can outlast the normal toast.
         app.launchEnvironment["CUBEGIN_UI_TEST_EXTENDED_CELEBRATION"] = "1"
         app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
-        app.launchArguments += ["-app.language", "zh-Hans", "-scramble.standard", "333",
+        app.launchArguments += ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333",
                                 "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO"]
         app.launch()
 
@@ -295,14 +295,14 @@ final class SolveFlowTests: XCTestCase {
         captureScreen("Combined personal best toast")
         let readoutCenterY = readout.frame.midY
         let isFoldedTimer = usesFoldedTimer(in: app, readout: readout)
+        XCTAssertEqual(toastFrame.midX, readout.frame.midX, accuracy: 2)
+        XCTAssertGreaterThan(toastFrame.minY, readout.frame.maxY)
+        XCTAssertGreaterThan(toastFrame.midY, app.frame.minY + app.frame.height * 2 / 3)
         if isFoldedTimer {
             XCTAssertTrue(diagram.waitForExistence(timeout: 5))
-            XCTAssertLessThan(toastFrame.maxY, diagram.frame.minY)
+            XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
             XCTAssertEqual(diagram.frame.maxY, initialDiagramFrame.maxY, accuracy: 1)
-        } else {
-            XCTAssertEqual(toastFrame.midX, readout.frame.midX, accuracy: 2)
-            XCTAssertGreaterThan(toastFrame.minY, readout.frame.maxY)
-            XCTAssertGreaterThan(toastFrame.midY, app.frame.minY + app.frame.height * 2 / 3)
+            XCTAssertGreaterThan(toastFrame.minY, app.buttons["timer.celebration-replay"].frame.maxY)
         }
         let tabBar = app.tabBars.firstMatch
         if tabBar.exists, tabBar.frame.minY > app.frame.midY {
@@ -381,7 +381,7 @@ final class SolveFlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
         app.launch()
 
         let hints = app.buttons["timer.formula-hints"]
@@ -1561,7 +1561,8 @@ final class SolveFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
-        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+        app.launchArguments = ["-app.language", "en", "-app.theme", "dark", "-scramble.mode", "standard",
+                               "-scramble.standard", "333",
                                "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "0"]
         app.launch()
 
@@ -1576,6 +1577,8 @@ final class SolveFlowTests: XCTestCase {
         try XCTSkipUnless(usesFoldedTimer(in: app, readout: timer), "Run with the Duo partially unfolded in portrait.")
 
         XCTAssertTrue(summary.exists)
+        let initialCount = summary.value as? String
+        XCTAssertNotNil(initialCount)
         XCTAssertTrue(diagram.exists)
         let summaryRows = ["count", "mean", "best", "mo3", "ao5", "ao12"].map { elements["timer-summary.\($0)"] }
         for (previous, current) in zip(summaryRows, summaryRows.dropFirst()) {
@@ -1626,7 +1629,7 @@ final class SolveFlowTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
-        XCTAssertEqual(summary.value as? String, "12 / 12")
+        XCTAssertEqual(summary.value as? String, initialCount)
     }
 
     @MainActor
