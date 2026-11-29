@@ -447,6 +447,8 @@ struct ContentView: View {
         let toolbarTop: CGFloat = 6
         let toolbarHeight = targetHeight + toolbarTop
         let readoutAreaHeight = max(0, contentHeight - toolbarHeight)
+        // Leave room for the popover arrow and margins below the project button.
+        let projectPopoverHeight = min(EventPicker.defaultPopoverHeight, max(1, readoutAreaHeight - 24))
         let timerFontSize = max(1, min(106, readoutAreaHeight * 0.34))
         let numberHeight = timerFontSize * 1.2
         let readoutY = readoutAreaHeight * 0.40
@@ -456,7 +458,7 @@ struct ContentView: View {
                 if showsTimingLayout {
                     Color.clear
                 } else {
-                    phoneControls(targetWidth: 80, height: targetHeight)
+                    phoneControls(targetWidth: 80, height: targetHeight, projectPopoverHeight: projectPopoverHeight)
                         .padding(.horizontal, horizontalPadding)
                 }
             }
@@ -847,10 +849,12 @@ struct ContentView: View {
         phoneControls(targetWidth: headerControlTargetWidth, height: controlRowHeight)
     }
 
-    private func phoneControls(targetWidth: CGFloat, height: CGFloat) -> some View {
+    private func phoneControls(targetWidth: CGFloat, height: CGFloat,
+                               projectPopoverHeight: CGFloat = EventPicker.defaultPopoverHeight) -> some View {
         HStack(spacing: 0) {
             EventPicker(model: model, isPresented: $showsProjectList,
-                        minimumTargetWidth: targetWidth, minimumTargetHeight: height)
+                        minimumTargetWidth: targetWidth, minimumTargetHeight: height,
+                        maximumPopoverHeight: projectPopoverHeight)
             Spacer(minLength: 12)
             trailingControls(targetWidth: targetWidth, height: height)
         }
@@ -2119,12 +2123,14 @@ struct SVGView: UIViewRepresentable {
 
 struct EventPicker: View {
     static let minimumButtonWidth: CGFloat = 44
+    static let defaultPopoverHeight: CGFloat = 400
     @Bindable var model: TimerModel
     @Binding var isPresented: Bool
     var large = false
     var titleWidthLimit: CGFloat?
     var minimumTargetWidth = Self.minimumButtonWidth
     var minimumTargetHeight: CGFloat = 44
+    var maximumPopoverHeight = Self.defaultPopoverHeight
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
     @State private var browsingMode = ScrambleMode.standard
@@ -2169,7 +2175,7 @@ struct EventPicker: View {
                 .listStyle(.plain)
             }
             .frame(width: 300)
-            .frame(idealHeight: 400, maxHeight: 400)
+            .frame(idealHeight: maximumPopoverHeight, maxHeight: maximumPopoverHeight)
             .presentationCompactAdaptation(.popover)
         }
     }
