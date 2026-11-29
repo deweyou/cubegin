@@ -32,6 +32,53 @@ struct DuoTimerLayoutTests {
     }
 }
 
+@MainActor
+struct UILayoutAnalyticsTests {
+    @Test func formatsDuoDisplayAndHingeIndependentlyOfWindowCoverage() {
+        let landscapeScreen = CGRect(x: 0, y: 0, width: 951, height: 669)
+        let portraitScreen = CGRect(x: 0, y: 0, width: 669, height: 951)
+        let pane = CGRect(x: 0, y: 0, width: 430, height: 669)
+
+        #expect(UILayout.value(surface: .duo(.outer, .closed), viewport: landscapeScreen.size,
+                               windowFrame: landscapeScreen, screenBounds: landscapeScreen)
+            == "duo_outer_landscape_closed_full")
+        #expect(UILayout.value(surface: .duo(.inner, .partiallyOpen), viewport: portraitScreen.size,
+                               windowFrame: portraitScreen, screenBounds: portraitScreen)
+            == "duo_inner_portrait_partially_open_full")
+        #expect(UILayout.value(surface: .duo(.inner, .fullyOpen), viewport: pane.size,
+                               windowFrame: pane, screenBounds: landscapeScreen)
+            == "duo_inner_portrait_fully_open_partial")
+        #expect(UILayout.value(surface: .duo(.other, .unknown), viewport: portraitScreen.size,
+                               windowFrame: .null, screenBounds: portraitScreen)
+            == "duo_unknown_portrait_unknown_unknown")
+    }
+
+    @Test func measuresWindowCoverageInScreenCoordinates() {
+        let screen = CGRect(x: 0, y: 0, width: 1376, height: 1032)
+        let almostFull = screen.insetBy(dx: 0.5, dy: 0.5)
+        let offsetWindow = screen.offsetBy(dx: 16, dy: 0)
+        let floatingWindow = CGRect(x: 320, y: 90, width: 620, height: 840)
+
+        #expect(UILayout.value(surface: .iPad, viewport: almostFull.size, windowFrame: almostFull, screenBounds: screen)
+            == "ipad_landscape_full")
+        #expect(UILayout.value(surface: .iPad, viewport: offsetWindow.size, windowFrame: offsetWindow,
+                               screenBounds: screen) == "ipad_landscape_partial")
+        #expect(UILayout.value(surface: .iPad, viewport: floatingWindow.size, windowFrame: floatingWindow,
+                               screenBounds: screen) == "ipad_portrait_partial")
+        #expect(UILayout.value(surface: .iPad, viewport: .zero, windowFrame: .zero, screenBounds: screen) == nil)
+    }
+
+    @Test func addsOneFieldWhenAnInterfaceIsAvailable() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let layout = UILayout.value(surface: .iPhone, viewport: screen.size, windowFrame: screen, screenBounds: screen)
+        let fields = ["cube_event": "333"]
+        let parameters = AppTelemetry.analyticsParameters(fields, uiLayout: layout)
+        #expect(parameters["ui_layout"] as? String == "iphone_portrait")
+        #expect(parameters["cube_event"] as? String == "333")
+        #expect(AppTelemetry.analyticsParameters(fields)["ui_layout"] == nil)
+    }
+}
+
 struct AppLanguageTests {
     @Test func followsPreferredSystemLanguagesUnlessTheUserChoosesOne() {
         #expect(AppLanguage.resolve(nil, preferredLanguages: ["zh-Hant-TW", "en"]) == .chinese)

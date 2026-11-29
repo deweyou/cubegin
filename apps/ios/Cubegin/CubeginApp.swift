@@ -28,11 +28,9 @@ struct CubeginApp: App {
                     SettingsSync.receive($0)
                 }
                 .background {
-                    if UIDevice.current.userInterfaceIdiom == .pad {
-                        MinimumWindowHeight()
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                    AppWindowReader()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
         }
     }
@@ -98,17 +96,41 @@ struct PrivacyPolicyView: View {
     }
 }
 
-private struct MinimumWindowHeight: UIViewRepresentable {
+private struct AppWindowReader: UIViewRepresentable {
     func makeUIView(context: Context) -> WindowObserver {
-        WindowObserver()
+        WindowObserver(frame: .zero)
     }
 
     func updateUIView(_ uiView: WindowObserver, context: Context) {}
 
     final class WindowObserver: UIView {
+        private var fold: UILayout.Fold = .unknown
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+#if compiler(>=6.4)
+            if #available(iOS 27.1, *), UIDevice.current.userInterfaceIdiom == .phone {
+                addInteraction(UIHingeInteraction { [weak self] _, update in
+                    switch update.hinge?.status {
+                    case .closed: self?.fold = .closed
+                    case .partiallyOpen: self?.fold = .partiallyOpen
+                    case .fullyOpen: self?.fold = .fullyOpen
+                    default: self?.fold = .unknown
+                    }
+                })
+            }
+#endif
+        }
+
+        required init?(coder: NSCoder) { nil }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let restrictions = window?.windowScene?.sizeRestrictions else { return }
+            if window != nil {
+                AppTelemetry.windowLayout = { [weak self] in self?.currentLayout }
+            }
+            guard UIDevice.current.userInterfaceIdiom == .pad,
+                  let restrictions = window?.windowScene?.sizeRestrictions else { return }
 
             // At 375 pt wide, allow roughly one extra 14 pt scramble line
             // beyond the measured seven-layer scramble within the 40% height cap.
@@ -117,6 +139,27 @@ private struct MinimumWindowHeight: UIViewRepresentable {
             if minimumSize != restrictions.minimumSize {
                 restrictions.minimumSize = minimumSize
             }
+        }
+
+        private var currentLayout: String? {
+            guard let window, !window.isHidden, let scene = window.windowScene,
+                  scene.activationState == .foregroundActive else { return nil }
+            let screen = scene.screen
+            let surface: UILayout.Surface
+            switch UIDevice.current.userInterfaceIdiom {
+            case .pad:
+                surface = .iPad
+            case .phone:
+                let display = DuoDisplay(window: window, screen: screen)
+                surface = display != .other || DuoDisplay.matchesDeviceModel || fold != .unknown
+                    ? .duo(display, fold) : .iPhone
+            default:
+                return nil
+            }
+            let screenSpace = screen.coordinateSpace
+            let windowFrame = window.convert(window.bounds, to: screenSpace)
+            return UILayout.value(surface: surface, viewport: window.bounds.size,
+                                  windowFrame: windowFrame, screenBounds: screenSpace.bounds)
         }
     }
 }

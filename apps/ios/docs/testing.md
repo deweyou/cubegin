@@ -265,6 +265,8 @@ xcrun devicectl device process launch --device <UDID> --terminate-existing -- \
 
 按[真机验证故障诊断](#真机验证故障诊断)中的启动命令打开 Cubegin Dev，附加 `-cubegin-telemetry-qa-consent` 以使用本机共享选择。实际操作功能，在隔离的 GA4 DebugView 核对事件名称、触发次数和参数。涉及 UID 时，另外核对该事件原始上传数据中的 `user_id`。
 
+在 Duo 外屏、半折内屏、完全展开内屏和缩小的内屏窗口各完成一次计时或打开成绩列表。在 iPad 横向全屏、分屏和窄高浮窗重复操作。逐条核对 `solve_saved` 或 `solve_list_viewed` 的 `ui_layout`，确认切换形态后的首条事件使用新的值。核对后台 `icloud_sync` 性能事件省略该字段。需要用报表按形态筛选时，将 `ui_layout` 注册为 GA4 事件级自定义维度。
+
 验证跨设备埋点时，Cubegin Dev 同时使用专用 CloudKit 容器与隔离的 Firebase、Sentry 项目。使用[成绩同步验证](#icloud-成绩同步验证)中的签名授权与编译参数，保留 Firebase 包自己的编译条件。用新安装覆盖已有共享 ID、首次创建、离线超时后恢复三种情况。核对自动 `first_open`、`session_start` 实际出现的时机，以及原始数据中的 `user_id`。核对取消共享、关闭 iCloud 同步及切换 iCloud 账号时的身份切换。
 
 正式构建使用容器 `iCloud.io.github.deweyou.cubegin`。发布前给正式 Bundle ID 关联此容器，并在 CloudKit Production 部署 `CubeginAnalyticsIdentity` 记录类型及字符串字段 `uuid`。正式版的成绩同步使用同一正式容器的私有数据库。Cubegin Dev 使用自己的专用容器。GA4 的 `cube_event`、`inspection_voice` 和 `include_dnf_in_worst` 使用事件级自定义维度。
