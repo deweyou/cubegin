@@ -1,13 +1,26 @@
 # CI 验收
 
-各 [workflow](../.github/workflows/) 在 `paths` 声明 PR 和推送到 main 的触发路径，匹配后各自运行。iOS 商店候选按[发包手册](../apps/ios/docs/releasing.md)手动运行 Apple workflow，商店素材目录由文档检查覆盖。产品和版本 workflow 也支持合并队列，所有 workflow 均可手动运行。
+产品 [workflow](../.github/workflows/) 在 `paths` 声明构建和测试输入。PR 和推送到
+`main` 按这些路径触发，每日回归使用同一组路径判断受影响的平台。
+
+| 时机 | 检查 |
+| --- | --- |
+| Draft PR | 按路径运行文档、工作流和 SDK 版本检查。 |
+| PR 转为 Ready、更新 Ready PR 或加入合并队列 | 构建并运行受影响的平台单测。 |
+| 合入 `main` | 运行受影响模块的 P0 冒烟。iOS 验证计时、罚分、重启后的成绩列表和详情。Web 验证打乱生成与求解回放。Rust 跑魔方状态、打乱和求解测试，Android 跑使用原生库的 Kotlin 单测。 |
+| 每日北京时间 23:20 | 轻量任务比较 `main` 当前提交和上一轮已计划的提交。对期间有改动的平台，在当前提交运行完整回归。没有产品改动时结束。 |
+| 手动调度平台 workflow | 在指定分支或候选 tag 上运行该平台的完整回归。 |
+
+首次每日回归建立基线。测试失败可在 Actions 重跑，定时任务在有新改动时继续推进。
+提前验证计时手势、同步或迁移等高风险改动时，可手动调度对应平台。发布候选的构建
+和验收见 [iOS 发包手册](../apps/ios/docs/releasing.md)。
 
 | Workflow | 触发输入与检查 |
 | --- | --- |
-| `rust.yml` | Cargo 工作区、Rust 测试与示例、打包脚本。运行 `cargo xtask check`、4×4/FTO 解法回放及七个 crate 的独立打包验证。 |
-| `web.yml` | Rust 引擎、WASM 绑定、Web SDK、工作台、浏览器测试及构建输入。运行 `pnpm lint`，验证真实 WASM 和 npm 独立消费，浏览器 E2E 复用 SDK 构建结果生成官网静态产物，在 Playground 路由执行交互并比较截图。 |
-| `apple.yml` | Rust 引擎、原生绑定、Swift SDK、iOS App 源码、资源和测试。运行 SwiftLint，验证 Swift 宿主调用及生成绑定，复用同一份 XCFramework 构建 iOS Release、并行运行两组 iOS 模拟器检查，并验证独立 SwiftPM 消费。 |
-| `android.yml` | Rust 引擎、原生绑定、Android SDK 和 Gradle 消费方。验证 Kotlin 单测、三种 ABI 的 AAR 及独立 Maven 消费。 |
+| `rust.yml` | Cargo 工作区、Rust 测试与示例、打包脚本。完整回归运行 `cargo xtask check`、4×4/FTO 解法回放及七个 crate 的独立打包验证。 |
+| `web.yml` | Rust 引擎、WASM 绑定、Web SDK、工作台、浏览器测试及构建输入。运行 `pnpm lint`、类型检查和真实 WASM 单测，完整回归再验证 npm 独立消费及浏览器交互和截图。 |
+| `apple.yml` | Rust 引擎、原生绑定、Swift SDK、iOS App 源码、资源和测试。运行 SwiftLint，验证 Swift 宿主调用及生成绑定。完整回归包含 iOS Release 构建、两组 iOS 模拟器检查和独立 SwiftPM 消费。 |
+| `android.yml` | Rust 引擎、原生绑定、Android SDK 和 Gradle 消费方。运行 Kotlin 单测，完整回归再构建三种 ABI 的 AAR 并验证独立 Maven 消费。 |
 | `versions.yml` | Cargo 清单、npm 包元数据、Android Gradle 版本和发布计划脚本。验证版本一致性并保留 dry-run 计划。 |
 | `docs.yml` | Markdown、模块文档目录和品牌 SVG。验证仓库内文档链接和资源。 |
 | `ci-rules.yml` | Workflow YAML。用 actionlint 验证语法。 |
@@ -16,9 +29,13 @@
 
 合入前确认 PR 最新提交所需检查全部通过。路径筛选可能使无关 workflow 不产生检查结果。GitHub 的路径比较最多覆盖 300 个文件，大型改动若缺少预期检查，手动运行对应 workflow。跟进步骤见 [PR 跟进](pr-follow-up.md)。
 
-## iOS 模拟器分组
+## iOS 模拟器检查
 
-`iOS Simulator test build` 使用 Apple SDK 构建产物，对 arm64 通用模拟器目标执行一次
+PR 单测通过 `scripts/test-ios-simulator.sh unit` 运行 `CubeginTests`。合入
+`main` 后用 `p0` 运行 `testTimedSolveAndPenaltySurviveRelaunch`。这两种模式
+在同一个 job 构建并执行测试。
+
+完整回归的 `iOS Simulator test build` 使用 Apple SDK 构建产物，对 arm64 通用模拟器目标执行一次
 `build-for-testing`，把 `.xctestrun` 与 App、测试包一起上传为
 `ios-simulator-test-products`。`iOS App (simulator-a)` 和 `iOS App (simulator-b)`
 下载并解包同一份产物，各自在独立的 macOS runner 和 iPhone 17 Pro 模拟器上使用
@@ -45,8 +62,7 @@ XCTest 在点击、拖动和恢复竖屏时共九次等待动画完成通知超�
 共享测试构建的等候、编译和上传时间，以及各组的等候、下载解包、模拟器准备、
 测试和 runner 用时。合计等待时间以 SDK 完成至较晚结束的模拟器 job 通过为准。
 
-`main` 当前规则集未配置必需的检查名称。若之后需要把模拟器测试设为必需检查，
-在分支保护中同时要求 `iOS App (simulator-a)` 和 `iOS App (simulator-b)`。
+`main` 当前规则集未配置必需的检查名称。每日回归不依附于单个 PR。
 
 ## 运行环境与产物
 

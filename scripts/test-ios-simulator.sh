@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-shard=${1:?Specify simulator-a or simulator-b}
+shard=${1:?Specify unit, p0, simulator-a or simulator-b}
 shift
 
 # Shard B runs the complementary UI tests and all App unit tests.
@@ -22,6 +22,12 @@ shard_a_cases=(
 )
 
 case "$shard" in
+  unit)
+    selectors=(-only-testing:CubeginTests)
+    ;;
+  p0)
+    selectors=(-only-testing:CubeginUITests/SolveFlowTests/testTimedSolveAndPenaltySurviveRelaunch)
+    ;;
   simulator-a)
     selectors=()
     case_option=-only-testing
@@ -36,8 +42,20 @@ case "$shard" in
     ;;
 esac
 
-for test_case in "${shard_a_cases[@]}"; do
-  selectors+=("$case_option:CubeginUITests/SolveFlowTests/$test_case")
-done
+if [[ -n "${case_option:-}" ]]; then
+  for test_case in "${shard_a_cases[@]}"; do
+    selectors+=("$case_option:CubeginUITests/SolveFlowTests/$test_case")
+  done
+fi
+
+if [[ -n "${CUBEGIN_TEST_PRODUCTS:-}" ]]; then
+  shopt -s nullglob
+  plans=("$CUBEGIN_TEST_PRODUCTS"/*.xctestrun)
+  if [[ "${#plans[@]}" != 1 ]]; then
+    echo "Expected exactly one .xctestrun in $CUBEGIN_TEST_PRODUCTS" >&2
+    exit 1
+  fi
+  set -- -xctestrun "${plans[0]}" "$@"
+fi
 
 exec xcodebuild "$@" -parallel-testing-enabled NO "${selectors[@]}" test-without-building

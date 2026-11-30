@@ -6,7 +6,7 @@ test.beforeEach(async({page})=>{
   await expect(page.locator('#event')).toBeEnabled();
 });
 
-test('catalogs are visible and standard events generate, solve and support multi-blind',async({page})=>{
+test('catalogs are visible and standard events generate, solve and support multi-blind',{tag:'@p0'},async({page})=>{
   expect(await countOptions(page,'event')).toBe(18);
   await selectOption(page,'event','555');
   await expect(page.locator('#event-solve')).toBeDisabled();

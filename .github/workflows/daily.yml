@@ -1,0 +1,61 @@
+name: Daily CI
+
+on:
+  schedule:
+    - cron: '20 15 * * *'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: daily-ci-main
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan daily CI
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      apple: ${{ steps.plan.outputs.apple }}
+      web: ${{ steps.plan.outputs.web }}
+      rust: ${{ steps.plan.outputs.rust }}
+      android: ${{ steps.plan.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ruby scripts/plan-daily-ci.rb
+
+  apple:
+    needs: plan
+    if: needs.plan.outputs.apple == 'true'
+    uses: ./.github/workflows/apple.yml
+    with:
+      full: true
+
+  web:
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    uses: ./.github/workflows/web.yml
+    with:
+      full: true
+
+  rust:
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    uses: ./.github/workflows/rust.yml
+    with:
+      full: true
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    uses: ./.github/workflows/android.yml
+    with:
+      full: true
