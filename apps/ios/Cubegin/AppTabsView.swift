@@ -1363,7 +1363,7 @@ private struct SolveDetailsView: View {
                         .textSelection(.enabled)
                     ZStack {
                         if let svg {
-                            SVGView(svg: svg, nextSVG: nil, alignment: .center)
+                            SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center)
                                 .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
                                 .accessibilityIdentifier("solve-detail.diagram")
                         } else if let diagramError {

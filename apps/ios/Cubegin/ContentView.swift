@@ -35,10 +35,10 @@ struct ContentView: View {
     @State private var solveToDelete: Solve?
     @State private var manualContext: ManualSolveContext?
     @State private var showsGenerating = false
-    @State private var displayedDiagram: String?
+    @State private var diagramResult: SVGView.RenderResult?
     private var isScrambleReady: Bool {
-        guard let svg = model.scramble?.svg else { return false }
-        return displayedDiagram == svg
+        guard let id = model.scramble?.id else { return false }
+        return !model.busy && diagramResult?.requestID == id
     }
     private var isPreparingScramble: Bool {
         model.busy || (model.scramble != nil && !isScrambleReady)
@@ -909,14 +909,16 @@ struct ContentView: View {
     }
 
     private func scrambleDiagram(alignment: SVGView.ContentAlignment = .bottomTrailing) -> some View {
-        SVGView(svg: model.scramble?.svg, nextSVG: model.nextScramble?.svg, alignment: alignment,
-                displayedSVG: $displayedDiagram)
-            .opacity(isScrambleReady ? 1 : 0)
+        let showsDiagram = isScrambleReady && diagramResult?.isDisplayed == true
+        return SVGView(request: model.scramble.map(SVGView.Request.init),
+                       nextRequest: model.nextScramble.map(SVGView.Request.init), alignment: alignment,
+                       renderResult: $diagramResult)
+            .opacity(showsDiagram ? 1 : 0)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(language.text("当前打乱状态图", "Current scramble diagram"))
-            .accessibilityIdentifier("timer.scramble-diagram")
-            .accessibilityHidden(!isScrambleReady)
-            .onDisappear { displayedDiagram = nil }
+            .accessibilityLabel(showsDiagram ? language.text("当前打乱状态图", "Current scramble diagram") : "")
+            .accessibilityIdentifier(showsDiagram ? "timer.scramble-diagram" : "")
+            .accessibilityHidden(!showsDiagram)
+            .onDisappear { diagramResult = nil }
     }
 
     private func timerNumber(fontSize: CGFloat, height: CGFloat, minimumScale: CGFloat = 0.5,
@@ -1818,17 +1820,38 @@ struct SVGView: UIViewRepresentable {
         case center
     }
 
-    let svg: String?
-    let nextSVG: String?
+    struct Request: Equatable {
+        let id: UUID
+        let svg: String
+
+        init(id: UUID, svg: String) {
+            self.id = id
+            self.svg = svg
+        }
+
+        init(_ scramble: Scramble) {
+            self.init(id: scramble.id, svg: scramble.svg)
+        }
+    }
+
+    struct RenderResult: Equatable {
+        let requestID: UUID
+        let isDisplayed: Bool
+    }
+
+    let request: Request?
+    let nextRequest: Request?
     var alignment: ContentAlignment = .bottomTrailing
-    var displayedSVG: Binding<String?>?
+    var renderResult: Binding<RenderResult?>?
+    @Environment(\.scenePhase) private var scenePhase
 
     func makeUIView(context: Context) -> UIView { UIView() }
 
     func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.renderResult = renderResult
         context.coordinator.setAlignment(alignment)
-        context.coordinator.displayedSVG = displayedSVG
-        context.coordinator.update(in: view, svg: svg, nextSVG: nextSVG)
+        context.coordinator.update(in: view, request: request, nextRequest: nextRequest,
+                                   isForeground: scenePhase == .active)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -1837,144 +1860,171 @@ struct SVGView: UIViewRepresentable {
         coordinator.stop()
     }
 
-    struct RenderRecovery {
-        enum Action { case ignore, retry, report }
-
-        private(set) var desiredSVG: String?
-        private var attemptedRetry = false
-        private(set) var exhausted = false
-
-        mutating func request(_ svg: String?) {
-            guard desiredSVG != svg else { return }
-            desiredSVG = svg
-            attemptedRetry = false
-            exhausted = false
-        }
-
-        mutating func displayed() {
-            attemptedRetry = false
-        }
-
-        mutating func failed(_ svg: String?) -> Action {
-            guard let svg, svg == desiredSVG, !exhausted else { return .ignore }
-            if !attemptedRetry {
-                attemptedRetry = true
-                return .retry
-            }
-            exhausted = true
-            return .report
-        }
-    }
-
-    // Keep the visible diagram intact while the other WebView loads its replacement.
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
-        private var alignment = ContentAlignment.bottomTrailing
-        private let onFailure: @MainActor (FailureReason) -> Void
+        @MainActor private final class Slot {
+            let view: WKWebView
+            var request: Request?
+            var navigation: WKNavigation?
+            var isReady = false
 
-        init(onFailure: @escaping @MainActor (FailureReason) -> Void = {
-            AppTelemetry.record(.renderDiagram, $0, impact: .degraded)
-        }) {
+            init(in container: UIView, delegate: WKNavigationDelegate) {
+                let configuration = WKWebViewConfiguration()
+                configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+                configuration.ignoresViewportScaleLimits = false
+                view = WKWebView(frame: container.bounds, configuration: configuration)
+                view.isOpaque = false
+                view.backgroundColor = .clear
+                view.scrollView.isScrollEnabled = false
+                view.scrollView.pinchGestureRecognizer?.isEnabled = false
+                view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                view.navigationDelegate = delegate
+                container.addSubview(view)
+            }
+
+            func discard() {
+                view.navigationDelegate = nil
+                view.stopLoading()
+                view.removeFromSuperview()
+            }
+        }
+
+        private var alignment = ContentAlignment.bottomTrailing
+        private var slots: [Slot] = []
+        private var visible: Slot?
+        private var requested: Request?
+        private var failedPrefetchID: UUID?
+        private var result: RenderResult?
+        private var isForeground = false
+        private var firstFailure: (reason: FailureReason, wasForeground: Bool)?
+        private var didRetry = false
+        private var isExhausted = false
+        private var deadline: Task<Void, Never>?
+        private let timeout: Duration
+        private let loadPage: @MainActor (WKWebView, String) -> WKNavigation?
+        private let onFailure: @MainActor (DiagramRenderFailure) -> Void
+        private var pendingPerformance: (
+            start: AppTelemetry.PerformanceMeasurement,
+            path: TimerPerformanceMetric.PreparationPath
+        )?
+        var renderResult: Binding<RenderResult?>?
+
+#if DEBUG
+        private static let stallsRenderingForUITest: Bool = {
+            let environment = ProcessInfo.processInfo.environment
+            return environment["CUBEGIN_UI_TEST_DIAGRAM_TIMEOUT"] == "1"
+                && environment["CUBEGIN_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)) != nil
+        }()
+#endif
+
+        init(timeout: Duration = .seconds(2),
+             loadPage: @escaping @MainActor (WKWebView, String) -> WKNavigation? = {
+                 $0.loadHTMLString($1, baseURL: nil)
+             },
+             onFailure: @escaping @MainActor (DiagramRenderFailure) -> Void = { AppTelemetry.record($0) }) {
+            self.timeout = timeout
+            self.loadPage = loadPage
             self.onFailure = onFailure
         }
 
         func setAlignment(_ value: ContentAlignment) {
             guard alignment != value else { return }
             alignment = value
-            for slot in slots {
-                slot.svg = nil
-                slot.navigation = nil
-                slot.ready = false
-            }
-        }
-        @MainActor private final class Slot {
-            let view: WKWebView
-            var svg: String?
-            var navigation: WKNavigation?
-            var ready = false
-
-            init() {
-                let configuration = WKWebViewConfiguration()
-                configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-                configuration.ignoresViewportScaleLimits = false
-                view = WKWebView(frame: .zero, configuration: configuration)
-                view.isOpaque = false
-                view.backgroundColor = .clear
-                view.scrollView.isScrollEnabled = false
-                view.scrollView.pinchGestureRecognizer?.isEnabled = false
-            }
+            if let requested, result?.isDisplayed == true { presentFormula(for: requested) }
+            discardSlots()
         }
 
-        private var slots: [Slot] = []
-        private var visible: Slot?
-        private var recovery = RenderRecovery()
-        private var pendingPerformance: (
-            start: AppTelemetry.PerformanceMeasurement,
-            path: TimerPerformanceMetric.PreparationPath
-        )?
-        var displayedSVG: Binding<String?>?
-
-        func update(in container: UIView, svg: String?, nextSVG: String?) {
-            if svg != recovery.desiredSVG {
-                pendingPerformance = nil
-                if let svg, displayedSVG != nil, let start = AppTelemetry.performanceStart() {
-                    let slot = slots.first { $0.svg == svg }
-                    let path: TimerPerformanceMetric.PreparationPath = if slot?.ready == true {
-                        .prefetchReady
-                    } else if slot?.navigation != nil {
-                        .prefetchPending
-                    } else {
-                        .onDemand
-                    }
-                    pendingPerformance = (start, path)
-                }
-            }
-            recovery.request(svg)
-            guard !recovery.exhausted else { return }
-            if let svg, visible?.svg != svg {
-                if let loaded = slots.first(where: { $0.svg == svg && $0.ready }) {
-                    show(loaded)
+        func update(in container: UIView, request: Request?, nextRequest: Request?, isForeground: Bool) {
+            updateForeground(isForeground)
+            if request != requested { beginRequest(request) }
+            guard isForeground, let request else { return }
+            // The timer can clear its binding while SwiftUI keeps this coordinator alive.
+            if result?.requestID == request.id { publish(result) }
+            guard !isExhausted else { return }
+            if visible?.request != request {
+                if let loaded = slots.first(where: { $0.request == request && $0.isReady }) {
+                    show(loaded, for: request)
                 } else {
-                    load(svg, in: container)
+                    startDeadline(in: container)
+                    load(request, in: container)
                     return
                 }
             }
-            reportDisplayedSVG()
-            if let nextSVG, !slots.contains(where: { $0.svg == nextSVG }) {
-                load(nextSVG, in: container)
+            if let nextRequest, nextRequest.id != failedPrefetchID {
+                load(nextRequest, in: container)
             }
         }
 
         func stop() {
-            recovery.request(nil)
+            cancelDeadline()
+            requested = nil
+            result = nil
+            renderResult = nil
             pendingPerformance = nil
-            displayedSVG = nil
-            for slot in slots {
-                slot.view.navigationDelegate = nil
-                slot.view.stopLoading()
-            }
-            visible = nil
-            slots.removeAll()
+            discardSlots()
         }
 
-        private func load(_ svg: String, in container: UIView) {
+        private func beginRequest(_ request: Request?) {
+            cancelDeadline()
+            requested = request
+            firstFailure = nil
+            didRetry = false
+            isExhausted = false
+            visible?.view.isHidden = true
+            publish(nil)
+            pendingPerformance = nil
+            if let request, renderResult != nil, let start = AppTelemetry.performanceStart() {
+                let slot = slots.first { $0.request == request }
+                let path: TimerPerformanceMetric.PreparationPath = if slot?.isReady == true {
+                    .prefetchReady
+                } else if slot?.navigation != nil {
+                    .prefetchPending
+                } else {
+                    .onDemand
+                }
+                pendingPerformance = (start, path)
+            }
+        }
+
+        private func updateForeground(_ foreground: Bool) {
+            guard isForeground != foreground else { return }
+            isForeground = foreground
+            if !foreground {
+                cancelDeadline()
+                pendingPerformance = nil
+                didRetry = false
+            } else if isExhausted {
+                isExhausted = false
+                firstFailure = nil
+                discardSlots()
+            }
+        }
+
+        private func isActive(in container: UIView) -> Bool {
+            isForeground && (container.window?.windowScene?.activationState ?? .foregroundActive) == .foregroundActive
+        }
+
+        private func load(_ request: Request, in container: UIView) {
+            guard !slots.contains(where: { $0.request == request }) else { return }
             let slot: Slot
-            if let spare = slots.first(where: { $0 !== visible }) {
+            let spare = slots.first { $0 !== visible }
+            if let spare, spare.isReady {
                 slot = spare
             } else {
-                slot = Slot()
+                // An unfinished navigation belongs to its original request.
+                if let spare { discard(spare) }
+                slot = Slot(in: container, delegate: self)
                 slots.append(slot)
-                slot.view.navigationDelegate = self
-                slot.view.frame = container.bounds
-                slot.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                container.addSubview(slot.view)
             }
-            guard slot.svg != svg || (!slot.ready && slot.navigation == nil) else { return }
-            slot.svg = svg
-            slot.ready = false
-            // Keep the first page renderable. Hide only a replacement or preload.
-            slot.view.isHidden = visible != nil
-            let encodedSVG = Data(svg.utf8).base64EncodedString()
-            slot.navigation = slot.view.loadHTMLString("""
+            slot.request = request
+            slot.navigation = nil
+            slot.isReady = false
+            slot.view.isHidden = request != requested || visible != nil
+#if DEBUG
+            if Self.stallsRenderingForUITest { return }
+#endif
+            let encodedSVG = Data(request.svg.utf8).base64EncodedString()
+            slot.navigation = loadPage(slot.view, """
                 <!doctype html>
                 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
                 <style>
@@ -1982,35 +2032,105 @@ struct SVGView: UIViewRepresentable {
                   img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: \(alignment.rawValue); }
                 </style>
                 <img src="data:image/svg+xml;base64,\(encodedSVG)" alt="">
-                """, baseURL: nil)
+                """)
             if slot.navigation == nil { fail(slot, reason: .webNavigationFailed) }
         }
 
-        private func show(_ slot: Slot) {
+        private func show(_ slot: Slot, for request: Request) {
+            cancelDeadline()
             visible?.view.isHidden = true
             slot.view.isHidden = false
             visible = slot
-            recovery.displayed()
+            firstFailure = nil
+            didRetry = false
+            isExhausted = false
+            if let measurement = pendingPerformance {
+                pendingPerformance = nil
+                AppTelemetry.record(.scrambleDiagram(measurement.path), since: measurement.start)
+            }
+            publish(.init(requestID: request.id, isDisplayed: true))
+        }
+
+        private func discard(_ slot: Slot) {
+            slots.removeAll { $0 === slot }
+            if visible === slot { visible = nil }
+            slot.discard()
+        }
+
+        private func discardSlots() {
+            let discarded = slots
+            slots.removeAll()
+            visible = nil
+            for slot in discarded { slot.discard() }
         }
 
         private func fail(_ slot: Slot, reason: FailureReason) {
-            slot.navigation = nil
-            slot.ready = false
-            if visible === slot {
-                slot.view.isHidden = true
-                visible = nil
+            let container = slot.view.superview
+            discard(slot)
+            guard let request = slot.request else { return }
+            guard request == requested else {
+                failedPrefetchID = request.id
+                return
             }
-            guard let svg = slot.svg, let container = slot.view.superview else { return }
-            switch recovery.failed(svg) {
-            case .ignore:
-                break
-            case .retry:
-                load(svg, in: container)
-            case .report:
-                pendingPerformance = nil
-                visible?.view.isHidden = true
-                visible = nil
-                onFailure(reason)
+            guard !isExhausted, let container else { return }
+
+            // A process exit can affect both WebViews. Detach spare views before loading again.
+            for spare in slots.filter({ $0 !== visible }) { discard(spare) }
+            if result?.requestID == request.id { presentFormula(for: request) }
+            let foreground = isActive(in: container)
+            if firstFailure == nil { firstFailure = (reason, foreground) }
+            guard foreground else {
+                cancelDeadline()
+                return
+            }
+            if didRetry {
+                finishFailure(for: request, reason: reason)
+            } else {
+                didRetry = true
+                startDeadline(in: container)
+                load(request, in: container)
+            }
+        }
+
+        private func startDeadline(in container: UIView) {
+            guard deadline == nil else { return }
+            deadline = Task { @MainActor [weak self, weak container, timeout] in
+                do { try await Task.sleep(for: timeout) }
+                catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.deadline = nil
+                guard let container, self.isActive(in: container), let request = self.requested else { return }
+                self.finishFailure(for: request, reason: .webRenderTimedOut)
+            }
+        }
+
+        private func cancelDeadline() {
+            deadline?.cancel()
+            deadline = nil
+        }
+
+        private func finishFailure(for request: Request, reason: FailureReason) {
+            cancelDeadline()
+            isExhausted = true
+            pendingPerformance = nil
+            // A slow navigation can still display the current diagram after timing is available.
+            if reason != .webRenderTimedOut { discardSlots() }
+            presentFormula(for: request)
+            onFailure(.init(reason: reason, firstReason: firstFailure?.reason ?? reason,
+                            firstWasForeground: firstFailure?.wasForeground ?? true, didRetry: didRetry))
+        }
+
+        private func presentFormula(for request: Request) {
+            publish(.init(requestID: request.id, isDisplayed: false))
+        }
+
+        private func publish(_ value: RenderResult?) {
+            result = value
+            guard let renderResult, renderResult.wrappedValue != value else { return }
+            // Cached results can be selected during updateUIView. Publish the latest result after that update.
+            Task { @MainActor [weak self] in
+                guard let self, let binding = self.renderResult, binding.wrappedValue != self.result else { return }
+                binding.wrappedValue = self.result
             }
         }
 
@@ -2019,35 +2139,18 @@ struct SVGView: UIViewRepresentable {
                   slot.navigation === navigation else { return }
             let error = error as NSError
             if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled {
-                slot.navigation = nil
+                discard(slot)
                 return
             }
             fail(slot, reason: .webNavigationFailed)
         }
 
-        private func reportDisplayedSVG() {
-            guard let svg = recovery.desiredSVG, visible?.svg == svg else { return }
-            if let measurement = pendingPerformance {
-                pendingPerformance = nil
-                AppTelemetry.record(.scrambleDiagram(measurement.path), since: measurement.start)
-            }
-            guard let displayedSVG, displayedSVG.wrappedValue != svg else { return }
-            // Cached diagrams can be selected during updateUIView. Publish after that update.
-            Task { @MainActor [weak self] in
-                guard let self, self.recovery.desiredSVG == svg, self.visible?.svg == svg,
-                      let displayedSVG = self.displayedSVG else { return }
-                displayedSVG.wrappedValue = svg
-            }
-        }
-
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let navigation, let slot = slots.first(where: { $0.view === webView }),
                   slot.navigation === navigation else { return }
-            slot.ready = true
-            if let desiredSVG = recovery.desiredSVG, slot.svg == desiredSVG {
-                show(slot)
-                reportDisplayedSVG()
-            }
+            slot.navigation = nil
+            slot.isReady = true
+            if isForeground, let requested, slot.request == requested { show(slot, for: requested) }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

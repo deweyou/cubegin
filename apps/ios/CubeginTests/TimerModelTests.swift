@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import SwiftUI
 import Testing
 import UIKit
 import WebKit
@@ -346,35 +347,147 @@ struct TimerModelTests {
     }
 
     @Test
-    func retriesOnlyTheRequestedDiagramAndReportsTerminalFailureOnce() {
-        var recovery = SVGView.RenderRecovery()
-        recovery.request("current")
-        #expect(recovery.failed("prefetched") == .ignore)
-        #expect(recovery.failed("current") == .retry)
-        recovery.displayed()
-        #expect(recovery.failed("current") == .retry)
-        #expect(recovery.failed("current") == .report)
-        #expect(recovery.exhausted)
-        #expect(recovery.failed("current") == .ignore)
-        recovery.request("next")
-        #expect(!recovery.exhausted)
-        #expect(recovery.failed("current") == .ignore)
-        #expect(recovery.failed("next") == .retry)
+    func aTerminatedWebViewCannotConsumeTheNextAttemptsRetry() throws {
+        var captured: [DiagramRenderFailure] = []
+        let coordinator = SVGView.Coordinator(onFailure: { captured.append($0) })
+        defer { coordinator.stop() }
+        let container = UIView()
+        let request = SVGView.Request(id: UUID(), svg: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        let webView = try #require(container.subviews.first as? WKWebView)
+
+        coordinator.webViewWebContentProcessDidTerminate(webView)
+        let replacement = try #require(container.subviews.first as? WKWebView)
+        #expect(replacement !== webView)
+        #expect(webView.superview == nil)
+        coordinator.webViewWebContentProcessDidTerminate(webView)
+        #expect(captured.isEmpty)
+
+        coordinator.webViewWebContentProcessDidTerminate(replacement)
+        coordinator.webViewWebContentProcessDidTerminate(replacement)
+        #expect(captured == [.init(reason: .webContentTerminated, firstReason: .webContentTerminated,
+                                   firstWasForeground: true, didRetry: true)])
     }
 
     @Test
-    func reportsRepeatedWebContentTerminationFromTheCurrentDiagram() throws {
-        var captured: [FailureReason] = []
-        let coordinator = SVGView.Coordinator { captured.append($0) }
+    func restoresTheSameDiagramOnForegroundWithItsRetryStillAvailable() throws {
+        var captured: [DiagramRenderFailure] = []
+        let coordinator = SVGView.Coordinator(onFailure: { captured.append($0) })
+        defer { coordinator.stop() }
         let container = UIView()
-        coordinator.update(in: container, svg: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>", nextSVG: nil)
+        let request = SVGView.Request(id: UUID(), svg: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
         let webView = try #require(container.subviews.first as? WKWebView)
+
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: false)
         coordinator.webViewWebContentProcessDidTerminate(webView)
+        #expect(container.subviews.isEmpty)
         #expect(captured.isEmpty)
-        coordinator.webViewWebContentProcessDidTerminate(webView)
-        coordinator.webViewWebContentProcessDidTerminate(webView)
-        #expect(captured == [.webContentTerminated])
-        coordinator.stop()
+
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        let restoredView = try #require(container.subviews.first as? WKWebView)
+        #expect(restoredView !== webView)
+        coordinator.webViewWebContentProcessDidTerminate(restoredView)
+        let retryView = try #require(container.subviews.first as? WKWebView)
+        #expect(captured.isEmpty)
+        coordinator.webViewWebContentProcessDidTerminate(retryView)
+        #expect(captured.first?.diagnosticTags == [
+            "first_reason": "web_content_terminated",
+            "first_foreground": "false",
+            "retry_outcome": "failed"
+        ])
+    }
+
+    @Test
+    func fallsBackAfterTwoIndependentNavigationFailures() {
+        var attempts: [WKWebView] = []
+        var captured: [DiagramRenderFailure] = []
+        let coordinator = SVGView.Coordinator(loadPage: { view, _ in
+            attempts.append(view)
+            return nil
+        }, onFailure: { captured.append($0) })
+        defer { coordinator.stop() }
+        let container = UIView()
+        let request = SVGView.Request(id: UUID(), svg: "<svg/>")
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+
+        #expect(attempts.count == 2)
+        #expect(Set(attempts.map(ObjectIdentifier.init)).count == 2)
+        #expect(captured == [.init(reason: .webNavigationFailed, firstReason: .webNavigationFailed,
+                                   firstWasForeground: true, didRetry: true)])
+        #expect(container.subviews.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func restoresTheCurrentResultWhenTheBindingIsCleared(isDisplayed: Bool) async throws {
+        var navigation: WKNavigation?
+        var loadCount = 0
+        let coordinator = SVGView.Coordinator(loadPage: { view, page in
+            loadCount += 1
+            navigation = isDisplayed ? view.loadHTMLString(page, baseURL: nil) : nil
+            return navigation
+        }, onFailure: { _ in })
+        defer { coordinator.stop() }
+        let (results, continuation) = AsyncStream<SVGView.RenderResult>.makeStream()
+        var result: SVGView.RenderResult?
+        coordinator.renderResult = Binding(get: { result }, set: {
+            result = $0
+            if let result { continuation.yield(result) }
+        })
+        let container = UIView()
+        let request = SVGView.Request(id: UUID(), svg: "<svg/>")
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        if isDisplayed {
+            let webView = try #require(container.subviews.first as? WKWebView)
+            coordinator.webView(webView, didFinish: try #require(navigation))
+        }
+
+        var updates = results.makeAsyncIterator()
+        let expected = SVGView.RenderResult(requestID: request.id, isDisplayed: isDisplayed)
+        #expect(await updates.next() == expected)
+        let loadsBeforeReset = loadCount
+        result = nil
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        #expect(await updates.next() == expected)
+        #expect(loadCount == loadsBeforeReset)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aSlowLoadFallsBackAndCanStillDisplayTheCurrentScramble() async throws {
+        var captured: [DiagramRenderFailure] = []
+        var navigation: WKNavigation?
+        let coordinator = SVGView.Coordinator(timeout: .milliseconds(50), loadPage: { view, page in
+            navigation = view.loadHTMLString(page, baseURL: nil)
+            return navigation
+        }, onFailure: { captured.append($0) })
+        defer { coordinator.stop() }
+        let (results, continuation) = AsyncStream<SVGView.RenderResult>.makeStream()
+        var result: SVGView.RenderResult?
+        coordinator.renderResult = Binding(get: { result }, set: {
+            result = $0
+            if let result { continuation.yield(result) }
+        })
+        let container = UIView()
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+        let old = SVGView.Request(id: UUID(), svg: svg)
+        let current = SVGView.Request(id: UUID(), svg: svg)
+        coordinator.update(in: container, request: old, nextRequest: nil, isForeground: true)
+        let oldView = try #require(container.subviews.first as? WKWebView)
+
+        coordinator.update(in: container, request: current, nextRequest: nil, isForeground: true)
+        let currentView = try #require(container.subviews.first as? WKWebView)
+        #expect(currentView !== oldView)
+        coordinator.webViewWebContentProcessDidTerminate(oldView)
+        currentView.navigationDelegate = nil
+        var updates = results.makeAsyncIterator()
+        #expect(await updates.next() == .init(requestID: current.id, isDisplayed: false))
+        #expect(captured == [.init(reason: .webRenderTimedOut, firstReason: .webRenderTimedOut,
+                                   firstWasForeground: true, didRetry: false)])
+
+        coordinator.webView(currentView, didFinish: try #require(navigation))
+        #expect(await updates.next() == .init(requestID: current.id, isDisplayed: true))
+        #expect(container.subviews.first === currentView)
     }
 
     @Test

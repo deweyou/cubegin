@@ -175,6 +175,7 @@ enum FailureReason: String {
     case validationFailed = "validation_failed"
     case webNavigationFailed = "web_navigation_failed"
     case webContentTerminated = "web_content_terminated"
+    case webRenderTimedOut = "web_render_timed_out"
     case audioResourceMissing = "audio_resource_missing"
     case audioDecodeFailed = "audio_decode_failed"
     case audioPrepareFailed = "audio_prepare_failed"
@@ -184,7 +185,8 @@ enum FailureReason: String {
         if operation == .loadDiagram || (operation == .importDCTimer && self == .readFailed) { return false }
         return switch self {
         case .readFailed, .decodeFailed, .encodeFailed, .writeFailed, .engineFailed, .validationFailed,
-             .webNavigationFailed, .webContentTerminated, .audioResourceMissing, .audioDecodeFailed: true
+             .webNavigationFailed, .webContentTerminated, .webRenderTimedOut,
+             .audioResourceMissing, .audioDecodeFailed: true
         case .diskFull, .openFailed, .invalidBackup, .invalidResult, .emptyBackup, .incompatibleBackup,
              .audioPrepareFailed, .audioScheduleFailed: false
         }
@@ -195,6 +197,24 @@ enum FailureReason: String {
         return failure.domain == NSCocoaErrorDomain && failure.code == NSFileWriteOutOfSpaceError
             || failure.domain == NSPOSIXErrorDomain && failure.code == Int(POSIXErrorCode.ENOSPC.rawValue)
             ? .diskFull : .writeFailed
+    }
+}
+
+struct DiagramRenderFailure: Equatable {
+    let reason: FailureReason
+    let firstReason: FailureReason
+    let firstWasForeground: Bool
+    let didRetry: Bool
+
+    var diagnosticTags: [String: String] {
+        let retryOutcome = if !didRetry { "not_attempted" }
+            else if reason == .webRenderTimedOut { "timed_out" }
+            else { "failed" }
+        return [
+            "first_reason": firstReason.rawValue,
+            "first_foreground": String(firstWasForeground),
+            "retry_outcome": retryOutcome
+        ]
     }
 }
 
@@ -681,11 +701,19 @@ enum AppTelemetry {
     }
 
     static func record(_ operation: FailedOperation, _ reason: FailureReason, impact: FailureImpact = .blocked) {
+        record(OperationFailure(operation: operation, reason: reason, impact: impact))
+    }
+
+    static func record(_ failure: DiagramRenderFailure) {
+        record(OperationFailure(operation: .renderDiagram, reason: failure.reason, impact: .degraded),
+               diagnosticTags: failure.diagnosticTags)
+    }
+
+    private static func record(_ failure: OperationFailure, diagnosticTags: [String: String] = [:]) {
 #if CUBEGIN_TELEMETRY
-        let failure = OperationFailure(operation: operation, reason: reason, impact: impact)
         recordAnalyticsEvent(OperationFailure.eventName, fields: failure.fields)
-        guard sentryEnabled, reason.needsDiagnostic(for: operation) else { return }
-        let key = "\(operation.rawValue).\(reason.rawValue)"
+        guard sentryEnabled, failure.reason.needsDiagnostic(for: failure.operation) else { return }
+        let key = "\(failure.operation.rawValue).\(failure.reason.rawValue)"
         let now = ContinuousClock.now
         if let last = lastReports[key], last.duration(to: now) < .seconds(60) { return }
         lastReports[key] = now
@@ -695,7 +723,7 @@ enum AppTelemetry {
             NSLocalizedDescriptionKey: key
         ])
         SentrySDK.capture(error: error) { scope in
-            scope.setTags(failure.fields)
+            scope.setTags(failure.fields.merging(diagnosticTags) { value, _ in value })
             scope.setFingerprint([key])
         }
 #endif
