@@ -4,6 +4,7 @@ import Cubegin
 #endif
 
 struct Scramble: Sendable {
+    let id = UUID()
     let algorithm: String
     let svg: String
 
