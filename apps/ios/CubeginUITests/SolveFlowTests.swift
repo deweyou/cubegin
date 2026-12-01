@@ -1964,6 +1964,11 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertFalse(originalScramble.isEmpty)
         XCTAssertFalse(app.descendants(matching: .any)["timer.scramble-diagram"].exists)
 
+        app.tabBars.buttons["Settings"].tap()
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(scramble.waitForExistence(timeout: 5))
+        XCTAssertEqual(scramble.label, originalScramble)
+
         let timer = app.descendants(matching: .any)["timer.readout"]
         let center = timer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.press(forDuration: 0.5)

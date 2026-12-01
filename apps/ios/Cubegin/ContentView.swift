@@ -1937,7 +1937,10 @@ struct SVGView: UIViewRepresentable {
         func update(in container: UIView, request: Request?, nextRequest: Request?, isForeground: Bool) {
             updateForeground(isForeground)
             if request != requested { beginRequest(request) }
-            guard isForeground, let request, !isExhausted else { return }
+            guard isForeground, let request else { return }
+            // The timer can clear its binding while SwiftUI keeps this coordinator alive.
+            if result?.requestID == request.id { publish(result) }
+            guard !isExhausted else { return }
             if visible?.request != request {
                 if let loaded = slots.first(where: { $0.request == request && $0.isReady }) {
                     show(loaded, for: request)

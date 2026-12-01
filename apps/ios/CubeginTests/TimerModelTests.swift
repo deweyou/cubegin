@@ -419,6 +419,40 @@ struct TimerModelTests {
         #expect(container.subviews.isEmpty)
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func restoresTheCurrentResultWhenTheBindingIsCleared(isDisplayed: Bool) async throws {
+        var navigation: WKNavigation?
+        var loadCount = 0
+        let coordinator = SVGView.Coordinator(loadPage: { view, page in
+            loadCount += 1
+            navigation = isDisplayed ? view.loadHTMLString(page, baseURL: nil) : nil
+            return navigation
+        }, onFailure: { _ in })
+        defer { coordinator.stop() }
+        let (results, continuation) = AsyncStream<SVGView.RenderResult>.makeStream()
+        var result: SVGView.RenderResult?
+        coordinator.renderResult = Binding(get: { result }, set: {
+            result = $0
+            if let result { continuation.yield(result) }
+        })
+        let container = UIView()
+        let request = SVGView.Request(id: UUID(), svg: "<svg/>")
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        if isDisplayed {
+            let webView = try #require(container.subviews.first as? WKWebView)
+            coordinator.webView(webView, didFinish: try #require(navigation))
+        }
+
+        var updates = results.makeAsyncIterator()
+        let expected = SVGView.RenderResult(requestID: request.id, isDisplayed: isDisplayed)
+        #expect(await updates.next() == expected)
+        let loadsBeforeReset = loadCount
+        result = nil
+        coordinator.update(in: container, request: request, nextRequest: nil, isForeground: true)
+        #expect(await updates.next() == expected)
+        #expect(loadCount == loadsBeforeReset)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func aStalledLoadFallsBackOnlyForTheCurrentScramble() async throws {
         var captured: [DiagramRenderFailure] = []
