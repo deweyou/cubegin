@@ -1996,6 +1996,7 @@ struct SVGView: UIViewRepresentable {
             } else if isExhausted {
                 isExhausted = false
                 firstFailure = nil
+                discardSlots()
             }
         }
 
@@ -2042,6 +2043,7 @@ struct SVGView: UIViewRepresentable {
             visible = slot
             firstFailure = nil
             didRetry = false
+            isExhausted = false
             if let measurement = pendingPerformance {
                 pendingPerformance = nil
                 AppTelemetry.record(.scrambleDiagram(measurement.path), since: measurement.start)
@@ -2111,7 +2113,8 @@ struct SVGView: UIViewRepresentable {
             cancelDeadline()
             isExhausted = true
             pendingPerformance = nil
-            discardSlots()
+            // A slow navigation can still display the current diagram after timing is available.
+            if reason != .webRenderTimedOut { discardSlots() }
             presentFormula(for: request)
             onFailure(.init(reason: reason, firstReason: firstFailure?.reason ?? reason,
                             firstWasForeground: firstFailure?.wasForeground ?? true, didRetry: didRetry))

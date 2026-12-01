@@ -454,9 +454,13 @@ struct TimerModelTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func aStalledLoadFallsBackOnlyForTheCurrentScramble() async throws {
+    func aSlowLoadFallsBackAndCanStillDisplayTheCurrentScramble() async throws {
         var captured: [DiagramRenderFailure] = []
-        let coordinator = SVGView.Coordinator(timeout: .milliseconds(50), onFailure: { captured.append($0) })
+        var navigation: WKNavigation?
+        let coordinator = SVGView.Coordinator(timeout: .milliseconds(50), loadPage: { view, page in
+            navigation = view.loadHTMLString(page, baseURL: nil)
+            return navigation
+        }, onFailure: { captured.append($0) })
         defer { coordinator.stop() }
         let (results, continuation) = AsyncStream<SVGView.RenderResult>.makeStream()
         var result: SVGView.RenderResult?
@@ -480,7 +484,10 @@ struct TimerModelTests {
         #expect(await updates.next() == .init(requestID: current.id, isDisplayed: false))
         #expect(captured == [.init(reason: .webRenderTimedOut, firstReason: .webRenderTimedOut,
                                    firstWasForeground: true, didRetry: false)])
-        #expect(container.subviews.isEmpty)
+
+        coordinator.webView(currentView, didFinish: try #require(navigation))
+        #expect(await updates.next() == .init(requestID: current.id, isDisplayed: true))
+        #expect(container.subviews.first === currentView)
     }
 
     @Test
