@@ -2599,6 +2599,45 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testTimedSolveUsesTheCurrentScrambleWhenTheDiagramTimesOut() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_DIAGRAM_TIMEOUT"] = "1"
+        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333", "-timer.startDelayTenths", "0",
+                                "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO"]
+        app.launch()
+        XCUIDevice.shared.orientation = .portrait
+
+        let scramble = app.descendants(matching: .any)["timer.scramble"]
+        XCTAssertTrue(scramble.waitForExistence(timeout: 15))
+        let originalScramble = scramble.label
+        XCTAssertFalse(originalScramble.isEmpty)
+        XCTAssertFalse(app.descendants(matching: .any)["timer.scramble-diagram"].exists)
+
+        app.tabBars.buttons["Settings"].tap()
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(scramble.waitForExistence(timeout: 5))
+        XCTAssertEqual(scramble.label, originalScramble)
+
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        let center = timer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.5)
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        center.tap()
+
+        let results = app.tabBars.buttons["Results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 5))
+        results.tap()
+        let solve = app.descendants(matching: .any).matching(identifier: "solve-row-1").firstMatch
+        XCTAssertTrue(solve.waitForExistence(timeout: 5))
+        solve.tap()
+        let savedScramble = app.staticTexts["solve-detail.scramble"]
+        XCTAssertTrue(savedScramble.waitForExistence(timeout: 5))
+        XCTAssertEqual(savedScramble.label, originalScramble)
+    }
+
+    @MainActor
     func testTimedSolveAndPenaltySurviveRelaunch() {
         continueAfterFailure = false
 
@@ -2611,6 +2650,7 @@ final class SolveFlowTests: XCTestCase {
 
         let scramble = app.descendants(matching: .any)["timer.scramble"]
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["timer.scramble-diagram"].waitForExistence(timeout: 5))
         let originalScramble = scramble.label
         XCTAssertFalse(originalScramble.isEmpty)
 
