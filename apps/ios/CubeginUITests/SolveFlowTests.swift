@@ -4,6 +4,68 @@ import XCTest
 
 final class SolveFlowTests: XCTestCase {
     @MainActor
+    func testFirstTabLoadingRevealsContentAndSubsequentVisitsReuseIt() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchEnvironment["CUBEGIN_UI_TEST_SHOW_TAB_LOADING"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2"]
+        app.launch()
+
+        let elements = app.descendants(matching: .any)
+        let timer = elements["timer.readout"].firstMatch
+        XCTAssertTrue(elements["timer.scramble"].firstMatch.waitForExistence(timeout: 20))
+        let touch = timer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        touch.press(forDuration: 0.45)
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        touch.tap()
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+
+        let settings = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "side-nav.settings", "Settings"
+        )).firstMatch
+        let results = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "side-nav.results", "Results"
+        )).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.staticTexts["settings.title"].firstMatch.exists)
+        XCTAssertTrue(elements["settings.loading"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["General"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Timer"].firstMatch.exists)
+        captureScreen("Settings loading")
+        let theme = elements["settings.theme"].firstMatch
+        XCTAssertTrue(theme.waitForExistence(timeout: 5))
+        XCTAssertFalse(elements["settings.loading"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["General"].firstMatch.exists)
+
+        results.tap()
+        XCTAssertTrue(app.buttons["Group"].firstMatch.exists)
+        XCTAssertTrue(elements["results.loading"].firstMatch.exists)
+        let loadingTypes = elements["results.loading-types"].firstMatch
+        XCTAssertTrue(loadingTypes.exists)
+        let loadingTypesFrame = loadingTypes.frame
+        let single = app.buttons["results.average-type.single"].firstMatch
+        XCTAssertFalse(single.exists)
+        captureScreen("Results loading")
+        let newest = elements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "solve-row-")).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        XCTAssertFalse(elements["results.loading"].firstMatch.exists)
+        XCTAssertTrue(single.isEnabled)
+        XCTAssertEqual(elements["results.average-types"].firstMatch.frame.midY, loadingTypesFrame.midY, accuracy: 2)
+
+        settings.tap()
+        XCTAssertTrue(theme.exists)
+        XCTAssertFalse(elements["settings.loading"].firstMatch.exists)
+        results.tap()
+        XCTAssertTrue(newest.exists)
+        XCTAssertFalse(elements["results.loading"].firstMatch.exists)
+    }
+
+    @MainActor
     func testFeedbackOpensNativeFormWithOptionalEmail() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -83,7 +145,7 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
         let back = navigation.buttons.firstMatch
         XCTAssertTrue(back.exists)
-        let version = app.staticTexts["0.1.0"]
+        let version = app.staticTexts["1.0.0"]
         XCTAssertTrue(version.exists)
         XCTAssertEqual(version.frame.minX, back.frame.minX, accuracy: 1)
         XCTAssertTrue(app.staticTexts["支持触屏和实体键盘计时，可开启 WCA 观察并自定义轻扫手势。"].exists)
@@ -94,7 +156,7 @@ final class SolveFlowTests: XCTestCase {
         back.tap()
 
         app.buttons["settings.about.checkForUpdates"].tap()
-        let alert = app.alerts["Cubegin 0.2.0 已发布"]
+        let alert = app.alerts["Cubegin 1.1.0 已发布"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Improved timer gestures")).firstMatch.exists)
         XCTAssertTrue(alert.buttons["前往 App Store"].exists)
@@ -122,6 +184,9 @@ final class SolveFlowTests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(version.isHittable)
+        let displayedVersion = [version.label, version.value as? String ?? ""].joined(separator: " ")
+        XCTAssertNotNil(displayedVersion.range(of: #"\d+(\.\d+)*\(\d+(\.\d+)*\)"#, options: .regularExpression))
+        captureScreen("Installed version and build")
         let feedback = app.buttons["settings.about.feedback"]
         let checkForUpdates = app.buttons["settings.about.checkForUpdates"]
         let changelog = app.buttons["settings.about.changelog"]
@@ -159,16 +224,14 @@ final class SolveFlowTests: XCTestCase {
         let replay = app.buttons["timer.celebration-replay"]
         let hints = app.buttons["timer.formula-hints"]
         let readout = app.descendants(matching: .any)["timer.readout"]
-        let toast = app.descendants(matching: .any)["timer.celebration-toast.first"]
+        let toast = app.descendants(matching: .any)["timer.celebration-toast"]
         XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
         XCTAssertTrue(readout.exists)
         XCTAssertFalse(app.buttons["timer.confetti-preview"].exists)
         XCTAssertFalse(replay.exists)
         XCTAssertFalse(toast.exists)
 
-        let foldedPrompt = app.staticTexts["timer.folded-prompt"]
-        let target = (foldedPrompt.exists ? foldedPrompt : readout)
-            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let target = timerTouchTarget(readout)
         target.tap()
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
         target.tap()
@@ -199,7 +262,7 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testPersonalBestToastsStackAtTheBottom() {
+    func testCombinedPersonalBestToastAppearsAtTheBottom() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -207,7 +270,7 @@ final class SolveFlowTests: XCTestCase {
         // On hosted simulators, accessibility snapshots can outlast the normal toast.
         app.launchEnvironment["CUBEGIN_UI_TEST_EXTENDED_CELEBRATION"] = "1"
         app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333",
+        app.launchArguments += ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333",
                                 "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO"]
         app.launch()
 
@@ -216,45 +279,101 @@ final class SolveFlowTests: XCTestCase {
         let scramble = elements["timer.scramble"]
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
         XCTAssertTrue(readout.exists)
-        let foldedPrompt = app.staticTexts["timer.folded-prompt"]
-        let target = (foldedPrompt.exists ? foldedPrompt : readout)
-            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let diagram = elements["timer.scramble-diagram"]
+        let initialDiagramFrame = diagram.frame
+        let target = timerTouchTarget(readout)
         target.tap()
-        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "停止计时", timeout: 5))
         target.tap()
 
-        let single = elements["timer.celebration-toast.single"]
-        let ao5 = elements["timer.celebration-toast.ao5"]
-        let ao12 = elements["timer.celebration-toast.ao12"]
-        XCTAssertTrue(single.waitForExistence(timeout: 3))
-        let singleFrame = single.frame
-        let ao5Frame = ao5.frame
-        let ao12Frame = ao12.frame
-        XCTAssertFalse(ao12Frame.isEmpty)
-        XCTAssertGreaterThanOrEqual(ao5Frame.minY - singleFrame.maxY, 6)
-        XCTAssertGreaterThanOrEqual(ao12Frame.minY - ao5Frame.maxY, 6)
-        XCTAssertEqual(singleFrame.midX, ao5Frame.midX, accuracy: 1)
-        XCTAssertEqual(ao5Frame.midX, ao12Frame.midX, accuracy: 1)
+        let toasts = elements.matching(identifier: "timer.celebration-toast")
+        let toast = toasts.firstMatch
+        XCTAssertTrue(toast.wait(for: \.label, toEqual: "单次、Ao5、Ao12 新纪录", timeout: 3))
+        XCTAssertEqual(toasts.count, 1)
+        let toastFrame = toast.frame
+        XCTAssertFalse(toastFrame.isEmpty)
+        captureScreen("Combined personal best toast")
         let readoutCenterY = readout.frame.midY
-        if foldedPrompt.exists {
-            let replayFrame = app.buttons["timer.celebration-replay"].frame
-            XCTAssertTrue(singleFrame.minY > replayFrame.maxY || singleFrame.minX > replayFrame.maxX)
-            XCTAssertLessThan(ao12Frame.maxY, app.frame.midY)
-        } else {
-            XCTAssertGreaterThan(singleFrame.minY, readout.frame.maxY)
-            XCTAssertGreaterThan(ao12Frame.midY, app.frame.minY + app.frame.height * 2 / 3)
+        let isFoldedTimer = usesFoldedTimer(in: app, readout: readout)
+        XCTAssertEqual(toastFrame.midX, readout.frame.midX, accuracy: 2)
+        XCTAssertGreaterThan(toastFrame.minY, readout.frame.maxY)
+        XCTAssertGreaterThan(toastFrame.midY, app.frame.minY + app.frame.height * 2 / 3)
+        if isFoldedTimer {
+            XCTAssertTrue(diagram.waitForExistence(timeout: 5))
+            XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
+            XCTAssertEqual(diagram.frame.maxY, initialDiagramFrame.maxY, accuracy: 1)
+            XCTAssertGreaterThan(toastFrame.minY, app.buttons["timer.celebration-replay"].frame.maxY)
         }
         let tabBar = app.tabBars.firstMatch
         if tabBar.exists, tabBar.frame.minY > app.frame.midY {
-            XCTAssertLessThan(ao12Frame.maxY, tabBar.frame.minY)
-            if !foldedPrompt.exists {
-                XCTAssertLessThan(tabBar.frame.minY - ao12Frame.maxY, 32)
+            XCTAssertLessThan(toastFrame.maxY, tabBar.frame.minY)
+            if !isFoldedTimer {
+                let gap = tabBar.frame.minY - toastFrame.maxY
+                XCTAssertGreaterThanOrEqual(gap, 20)
+                XCTAssertLessThan(gap, 32)
             }
         }
-        XCTAssertTrue(ao12.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 12))
         XCTAssertEqual(readout.frame.midY, readoutCenterY, accuracy: 2)
         XCTAssertTrue(app.buttons["timer.celebration-replay"].exists)
         captureScreen("Record scores after the toast fades")
+    }
+
+    @MainActor
+    func testAverageRecordCrownsAfterManualEntry() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4",
+                      "The Duo has a separate timer touch surface.")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+
+        for (input, record, title) in [("0019800", "ao5", "Ao5 & Ao12 PBs"), ("0023000", "ao12", "Ao12 PB")] {
+            let app = XCUIApplication()
+            app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+            app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
+            app.launchEnvironment["CUBEGIN_UI_TEST_EXTENDED_CELEBRATION"] = "1"
+            app.launchArguments += ["-app.language", "en", "-scramble.standard", "333", "-timer.entryMethod", "manual"]
+            app.launch()
+
+            let elements = app.descendants(matching: .any)
+            XCTAssertTrue(app.buttons["timer.formula-hints"].wait(for: \.isHittable, toEqual: true, timeout: 20))
+            timerTouchTarget(elements["timer.readout"]).tap()
+            let field = app.textFields["manual-result.time"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.typeText(input)
+            app.buttons["Save"].tap()
+            let toasts = elements.matching(identifier: "timer.celebration-toast")
+            XCTAssertTrue(toasts.firstMatch.wait(for: \.label, toEqual: title, timeout: 5))
+            XCTAssertEqual(toasts.count, 1)
+            captureScreen("Record crown \(record)")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testTimerHeaderButtonsRespondAtTheirInnerEdges() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+
+        let project = app.buttons["Event"]
+        let hints = app.buttons["timer.formula-hints"]
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        XCTAssertTrue(project.isHittable)
+        XCTAssertGreaterThanOrEqual(project.frame.width, 64)
+        XCTAssertGreaterThanOrEqual(hints.frame.width, 64)
+        XCTAssertEqual(project.frame.midY, hints.frame.midY, accuracy: 1)
+
+        project.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let threeByThree = app.buttons["event.choice.333"]
+        XCTAssertTrue(threeByThree.waitForExistence(timeout: 5))
+        threeByThree.tap()
+
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        hints.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
     }
 
     @MainActor
@@ -262,7 +381,7 @@ final class SolveFlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
         app.launch()
 
         let hints = app.buttons["timer.formula-hints"]
@@ -320,7 +439,8 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
 
         for (event, expected) in [("333.easy_xcross", "XCross(D)"), ("333.pll", nil)] {
-            app.launchArguments = ["-app.language", "en", "-scramble.standard", "333", "-scramble.training", event]
+            app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard",
+                                   "-scramble.standard", "333", "-scramble.training", event]
             app.launch()
 
             let project = app.buttons["Event"]
@@ -349,6 +469,14 @@ final class SolveFlowTests: XCTestCase {
             row.tap()
             XCTAssertEqual(project.value as? String, "3x3x3 CFOP · \(projectName)")
 
+            XCTAssertTrue(project.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+            project.tap()
+            XCTAssertTrue(training.waitForExistence(timeout: 5))
+            XCTAssertTrue(training.isSelected)
+            XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertTrue(row.isSelected)
+            row.tap()
+
             let hints = app.buttons["timer.formula-hints"]
             if let expected {
                 XCTAssertTrue(hints.wait(for: \.isEnabled, toEqual: true, timeout: 20))
@@ -359,6 +487,17 @@ final class SolveFlowTests: XCTestCase {
                 XCTAssertFalse(hints.exists)
             }
         }
+    }
+
+    @MainActor
+    private func usesFoldedTimer(in app: XCUIApplication, readout: XCUIElement) -> Bool {
+        let frame = app.frame
+        return frame.width > 550 && frame.width < frame.height && readout.frame.midY > frame.minY + frame.height * 0.61
+    }
+
+    @MainActor
+    private func timerTouchTarget(_ readout: XCUIElement) -> XCUICoordinate {
+        return readout.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     }
 
     @MainActor
@@ -409,7 +548,7 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertEqual(toggle.label, "iCloud 同步")
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        tapSyncToggle(toggle)
         let error = app.staticTexts["settings.sync.cloudSyncError"]
         let retry = app.buttons["settings.sync.refresh"]
         let syncing = app.staticTexts["settings.sync.inProgress"]
@@ -425,7 +564,7 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertFalse(retry.exists)
         captureScreen("Settings — iCloud syncing")
         XCTAssertTrue(error.waitForExistence(timeout: 5))
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        tapSyncToggle(toggle)
         XCTAssertFalse(error.exists)
     }
 
@@ -435,7 +574,7 @@ final class SolveFlowTests: XCTestCase {
         let app = openSyncPreview("--preview-icloud-success")
         let toggle = app.switches["settings.sync.icloudSync"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        tapSyncToggle(toggle)
 
         let lastSync = app.staticTexts["settings.sync.lastCloudSync"]
         let refresh = app.buttons["settings.sync.refresh"]
@@ -450,12 +589,88 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testBackgroundSyncFillsAnEmptyResultsListWithoutSwitchingAway() {
+        continueAfterFailure = false
+        let app = openSyncPreview("--preview-icloud-late-results", language: "en",
+                                  arguments: ["-scramble.mode", "standard", "-scramble.standard", "333"])
+        let results = app.tabBars.buttons["Results"]
+        let settings = app.tabBars.buttons["Settings"]
+        let empty = app.staticTexts["No results yet"]
+        results.tap()
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+
+        settings.tap()
+        let sync = app.buttons["settings.general.sync"]
+        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        tapCardRowEdge(sync)
+        let toggle = app.switches["settings.sync.icloudSync"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        tapSyncToggle(toggle)
+
+        results.tap()
+        let solve = app.buttons["solve-row-1"]
+        XCTAssertTrue(solve.waitForExistence(timeout: 15))
+        XCTAssertTrue(solve.label.contains("12.345"))
+        XCTAssertFalse(empty.exists)
+    }
+
+    @MainActor
+    func testCloudSyncKeepsExistingResultRowsUntilTheUserRefreshes() {
+        continueAfterFailure = false
+        let app = openSyncPreview("--preview-icloud-late-results", language: "en",
+                                  arguments: ["-scramble.mode", "standard", "-scramble.standard", "333"],
+                                  environment: ["CUBEGIN_UI_TEST_LONG_SOLVE": "1"])
+        let toggle = app.switches["settings.sync.icloudSync"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        tapSyncToggle(toggle)
+
+        app.tabBars.buttons["Results"].tap()
+        let existingSolve = app.buttons["solve-row-12"]
+        let cloudSolve = app.buttons["solve-row-13"]
+        XCTAssertTrue(existingSolve.waitForExistence(timeout: 5))
+        let refresh = app.buttons["results.refreshCloudResults"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 15))
+        XCTAssertTrue(existingSolve.exists)
+        XCTAssertFalse(cloudSolve.exists)
+        captureScreen("Results — iCloud update notice")
+
+        refresh.tap()
+        XCTAssertTrue(cloudSolve.waitForExistence(timeout: 5))
+        XCTAssertTrue(cloudSolve.label.contains("12.345"))
+        XCTAssertFalse(refresh.exists)
+    }
+
+    @MainActor
+    func testResultsSyncShowsUploadProgress() {
+        continueAfterFailure = false
+        let app = openSyncPreview("--preview-icloud-upload", environment: ["CUBEGIN_UI_TEST_LONG_SOLVE": "1"])
+        let toggle = app.switches["settings.sync.icloudSync"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        tapSyncToggle(toggle)
+
+        let uploading = app.staticTexts["settings.sync.uploading"]
+        let progress = app.staticTexts["settings.sync.uploadProgress"]
+        XCTAssertTrue(uploading.waitForExistence(timeout: 8))
+        XCTAssertEqual(uploading.label, "正在上传到 iCloud…")
+        XCTAssertTrue(progress.exists)
+        XCTAssertNotNil(progress.label.range(of: #"^\d+/\d+$"#, options: .regularExpression))
+        XCTAssertGreaterThan(progress.frame.minX, uploading.frame.maxX)
+        XCTAssertEqual(progress.frame.midY, uploading.frame.midY, accuracy: 2)
+        XCTAssertFalse(app.buttons["settings.sync.refresh"].exists)
+        captureScreen("Settings — iCloud upload progress")
+
+        tapSyncToggle(toggle)
+        XCTAssertTrue(uploading.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(progress.exists)
+    }
+
+    @MainActor
     func testResultsSyncKeepsRefreshAtTheTopOfAMultilineError() {
         continueAfterFailure = false
         let normal = openSyncPreview("--preview-icloud-account-error", language: "en")
         let normalToggle = normal.switches["settings.sync.icloudSync"]
         XCTAssertTrue(normalToggle.waitForExistence(timeout: 5))
-        normalToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        tapSyncToggle(normalToggle)
         let normalError = normal.staticTexts["settings.sync.cloudSyncError"]
         XCTAssertTrue(normalError.waitForExistence(timeout: 5))
         let normalToggleHeight = normalToggle.frame.height
@@ -465,7 +680,7 @@ final class SolveFlowTests: XCTestCase {
         let app = openSyncPreview("--preview-icloud-account-error", language: "en", largeText: true)
         let toggle = app.switches["settings.sync.icloudSync"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        tapSyncToggle(toggle)
         let error = app.staticTexts["settings.sync.cloudSyncError"]
         XCTAssertTrue(error.waitForExistence(timeout: 5))
         let refresh = app.buttons["settings.sync.refresh"]
@@ -477,11 +692,28 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func openSyncPreview(_ preview: String, language: String = "zh-Hans", largeText: Bool = false) -> XCUIApplication {
+    private func tapSyncToggle(_ toggle: XCUIElement) {
+        let before = toggle.value as? String
+        if toggle.frame.width < 100 {
+            toggle.tap()
+        } else {
+            // Some runtimes expose the entire card as the switch's accessibility frame.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                .withOffset(CGVector(dx: -48, dy: 0)).tap()
+            if (toggle.value as? String) == before { toggle.tap() }
+        }
+        XCTAssertNotEqual(toggle.value as? String, before)
+    }
+
+    @MainActor
+    private func openSyncPreview(_ preview: String, language: String = "zh-Hans", largeText: Bool = false,
+                                 arguments: [String] = [], environment: [String: String] = [:]) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
+        app.launchEnvironment = environment
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchArguments += ["-app.language", language, preview, "-app.icloudSync", "NO"]
+        app.launchArguments += arguments
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
@@ -513,6 +745,12 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Import"].waitForExistence(timeout: 5))
         let entry = app.buttons["settings.results.importDCTimer"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        let browseHelp = app.staticTexts["settings.import.dctimerBrowseHelp"]
+        XCTAssertTrue(browseHelp.exists)
+        XCTAssertTrue(browseHelp.label.contains("Browse") && browseHelp.label.contains("Locations"))
+        XCTAssertLessThan(browseHelp.frame.maxY, entry.frame.minY)
+        let backupPath = app.staticTexts["settings.import.dctimerBackupPath"]
+        XCTAssertTrue(backupPath.label.contains("DCTimer²") && backupPath.label.contains("spdcube.sqlite"))
         tapCardRowEdge(entry)
         let cancel = app.buttons["Cancel"].firstMatch
         // Cold Files launches can exceed 10 seconds on hosted simulators.
@@ -802,6 +1040,221 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testResultsOnlyReturnsToSinglesAfterTimingOrChangingProject() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2"]
+        app.launch()
+
+        let home = app.tabBars.buttons["Home"]
+        let results = app.tabBars.buttons["Results"]
+        let view = app.buttons["results.view"]
+        let ao5 = app.buttons["results.average-type.ao5"]
+        let single = app.buttons["results.average-type.single"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        XCTAssertTrue(app.buttons["solve-row-12"].waitForExistence(timeout: 5))
+
+        ao5.tap()
+        home.tap()
+        results.tap()
+        XCTAssertTrue(ao5.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        view.tap()
+        app.buttons["Statistics"].tap()
+        home.tap()
+        results.tap()
+        XCTAssertEqual(view.value as? String, "Statistics")
+
+        home.tap()
+        XCTAssertTrue(app.buttons["timer.formula-hints"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        let touch = timerTouchTarget(timer)
+        touch.press(forDuration: 0.45)
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        touch.tap()
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+
+        results.tap()
+        XCTAssertTrue(app.buttons["solve-row-13"].waitForExistence(timeout: 5))
+        XCTAssertTrue(single.isSelected)
+
+        ao5.tap()
+        home.tap()
+        results.tap()
+        XCTAssertTrue(ao5.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        view.tap()
+        app.buttons["Statistics"].tap()
+
+        let event = app.buttons["Event"]
+        XCTAssertTrue(event.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        event.tap()
+        let twoByTwo = app.buttons["event.choice.222"]
+        XCTAssertTrue(twoByTwo.waitForExistence(timeout: 5))
+        twoByTwo.tap()
+        XCTAssertTrue(app.staticTexts["No results yet"].waitForExistence(timeout: 5))
+        XCTAssertEqual(view.value as? String, "Results")
+        XCTAssertEqual(event.value as? String, "2x2x2")
+
+        XCTAssertTrue(event.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        event.tap()
+        app.buttons["event.choice.333"].tap()
+        XCTAssertTrue(app.buttons["solve-row-13"].waitForExistence(timeout: 5))
+        XCTAssertTrue(single.isSelected)
+    }
+
+    @MainActor
+    func testAverageDetailsStayAvailableAfterSwitchingTabs() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+
+        let home = app.tabBars.buttons["Home"]
+        let results = app.tabBars.buttons["Results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        XCTAssertTrue(app.buttons["solve-row-12"].waitForExistence(timeout: 5))
+
+        for (kind, count) in [("ao5", 5), ("ao12", 12)] {
+            app.buttons["results.average-type.\(kind)"].tap()
+            let average = app.buttons["average-row-0"]
+            XCTAssertTrue(average.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            average.tap()
+            let first = app.buttons["average-solve-0"]
+            let last = app.buttons["average-solve-\(count - 1)"]
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            let firstTime = first.label
+            let lastTime = last.label
+
+            home.tap()
+            XCTAssertTrue(app.buttons["timer.formula-hints"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+            results.tap()
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertEqual(first.label, firstTime)
+            XCTAssertEqual(last.label, lastTime)
+            XCTAssertFalse(app.staticTexts["This average is no longer available"].exists)
+            captureScreen("\(kind) detail after switching tabs")
+
+            first.tap()
+            let time = app.descendants(matching: .any)["solve-detail.time"]
+            XCTAssertTrue(time.waitForExistence(timeout: 5))
+            XCTAssertEqual(time.value as? String, firstTime)
+            home.tap()
+            results.tap()
+            XCTAssertTrue(time.waitForExistence(timeout: 5))
+            XCTAssertEqual(time.value as? String, firstTime)
+            app.navigationBars["Solve details"].buttons.firstMatch.tap()
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            app.navigationBars[kind].buttons.firstMatch.tap()
+        }
+    }
+
+    @MainActor
+    func testAverageSummaryLinksOpenTheMatchingSolves() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-results.includeDNFInWorst", "NO"]
+        app.launch()
+
+        let results = app.tabBars.buttons["Results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        let ao5 = app.buttons["results.average-type.ao5"]
+        XCTAssertTrue(ao5.waitForExistence(timeout: 5))
+        ao5.tap()
+        let average = app.buttons["average-row-0"]
+        XCTAssertTrue(average.waitForExistence(timeout: 5))
+        average.tap()
+
+        let fastest = app.descendants(matching: .any)["average-detail.fastest"].firstMatch
+        let slowest = app.descendants(matching: .any)["average-detail.slowest"].firstMatch
+        let time = app.descendants(matching: .any)["solve-detail.time"]
+        let detailBack = app.navigationBars["Solve details"].buttons.firstMatch
+        XCTAssertTrue(fastest.waitForExistence(timeout: 5))
+        captureScreen("Average summary with solve links")
+        fastest.tap()
+        XCTAssertTrue(time.waitForExistence(timeout: 5))
+        XCTAssertEqual(time.value as? String, "18.990")
+        detailBack.tap()
+
+        slowest.tap()
+        XCTAssertTrue(time.waitForExistence(timeout: 5))
+        XCTAssertEqual(time.value as? String, "21.110")
+        app.buttons["solve-detail.DNF"].tap()
+        XCTAssertEqual(time.value as? String, "DNF")
+        detailBack.tap()
+        app.navigationBars["ao5"].buttons.firstMatch.tap()
+
+        XCTAssertTrue(average.waitForExistence(timeout: 5))
+        average.tap()
+        XCTAssertTrue(slowest.waitForExistence(timeout: 5))
+        slowest.tap()
+        XCTAssertTrue(time.waitForExistence(timeout: 5))
+        XCTAssertEqual(time.value as? String, "DNF")
+    }
+
+    @MainActor
+    func testScrolledSinglesReturnToTheNewestResultAfterTiming() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2"]
+        app.launch()
+
+        let home = app.buttons["side-nav.home"]
+        let results = app.buttons["side-nav.results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        let first = app.buttons["solve-row-12"]
+        let older = app.buttons["solve-row-2"]
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let firstRowTop = first.frame.minY
+        let listDrag = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.57))
+        for _ in 0..<5 where !older.isHittable {
+            listDrag.press(forDuration: 0.05, thenDragTo: listDrag.withOffset(CGVector(dx: 0, dy: -90)),
+                           withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        XCTAssertTrue(older.isHittable)
+        XCTAssertFalse(first.isHittable)
+
+        home.tap()
+        results.tap()
+        XCTAssertTrue(older.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(first.isHittable)
+
+        home.tap()
+        XCTAssertTrue(app.buttons["timer.formula-hints"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        let touch = timerTouchTarget(timer)
+        touch.press(forDuration: 0.45)
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        touch.tap()
+        XCTAssertTrue(results.wait(for: \.isHittable, toEqual: true, timeout: 5))
+
+        results.tap()
+        let newest = app.buttons["solve-row-13"]
+        XCTAssertTrue(newest.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(newest.frame.minY, firstRowTop, accuracy: 2)
+        XCTAssertTrue(app.buttons["results.average-type.single"].isSelected)
+        captureScreen("Newest single after returning to results")
+    }
+
+    @MainActor
     func testStatisticsPublishesRollingAveragesWhenOpened() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -823,6 +1276,11 @@ final class SolveFlowTests: XCTestCase {
             format: "label == %@ AND value CONTAINS %@ AND NOT (value CONTAINS %@)", "ao12", "best ", "…"
         )).firstMatch
         XCTAssertTrue(average.waitForExistence(timeout: 10))
+        let best = average.value as? String
+        app.tabBars.buttons["Home"].tap()
+        results.tap()
+        XCTAssertTrue(average.waitForExistence(timeout: 10))
+        XCTAssertEqual(average.value as? String, best)
     }
 
     @MainActor
@@ -912,6 +1370,46 @@ final class SolveFlowTests: XCTestCase {
         screenshot.name = "Portrait \(page)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    @MainActor
+    func testTimeDistributionShowsAndSelectsHorizontalRows() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+
+        let results = app.buttons["Results"].firstMatch
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        let view = app.buttons["results.view"]
+        XCTAssertTrue(view.waitForExistence(timeout: 10))
+        view.tap()
+        app.buttons["Statistics"].tap()
+
+        let mode = app.segmentedControls["charts.mode"]
+        for _ in 0..<4 where !mode.isHittable { app.swipeUp() }
+        XCTAssertTrue(mode.isHittable)
+        mode.buttons.element(boundBy: 1).tap()
+
+        let distribution = app.descendants(matching: .any)["charts.distribution"].firstMatch
+        XCTAssertTrue(distribution.waitForExistence(timeout: 10))
+        let rows = distribution.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "charts.distribution.bin."))
+        XCTAssertGreaterThan(rows.count, 1)
+        let first = rows.element(boundBy: 0)
+        let second = rows.element(boundBy: 1)
+        XCTAssertLessThan(first.frame.maxY, second.frame.midY)
+        XCTAssertGreaterThan(first.frame.width, first.frame.height)
+        XCTAssertTrue(first.label.contains("–"))
+        XCTAssertTrue(first.value as? String == "1 solve" || first.value as? String == "2 solves")
+
+        let next = first.isSelected ? second : first
+        next.tap()
+        XCTAssertTrue(next.isSelected)
     }
 
     @MainActor
@@ -1056,67 +1554,82 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testDuoFoldedPortraitKeepsFormulaAndTimerAboveDiagram() throws {
+    func testDuoFoldedPortraitSeparatesHeaderButtonsFromTimerTouchArea() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333",
-                                "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2"]
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchArguments = ["-app.language", "en", "-app.theme", "dark", "-scramble.mode", "standard",
+                               "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "0"]
         app.launch()
-        try XCTSkipUnless(app.frame.width > 550 && app.frame.width < app.frame.height,
-                          "Run with the Duo inner display active in portrait.")
 
-        let timer = app.descendants(matching: .any)["timer.readout"]
-        XCTAssertTrue(timer.waitForExistence(timeout: 20))
-        let event = app.buttons["Event"]
-        let scramble = app.descendants(matching: .any)["timer.scramble"]
-        let diagram = app.descendants(matching: .any)["timer.scramble-diagram"]
-        let summary = app.descendants(matching: .any)["timer-summary.count"]
+        let elements = app.descendants(matching: .any)
+        let timer = elements["timer.readout"]
+        let scramble = elements["timer.scramble"]
+        let summary = elements["timer-summary.count"]
+        let diagram = elements["timer.scramble-diagram"]
+        let project = app.buttons["Event"]
+        let hints = app.buttons["timer.formula-hints"]
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
-        try XCTSkipUnless(timer.frame.midY < app.frame.minY + app.frame.height * 0.44,
-                          "Run with the Duo partially unfolded.")
-        XCTAssertTrue(diagram.exists)
-        XCTAssertFalse(summary.exists)
-        XCTAssertGreaterThan(event.frame.midY, app.frame.midY)
-        XCTAssertLessThan(event.frame.maxY, diagram.frame.minY)
-        XCTAssertLessThan(scramble.frame.maxY, timer.frame.minY)
-        XCTAssertLessThan(timer.frame.maxY, app.frame.midY)
-        XCTAssertGreaterThan(diagram.frame.minY, app.frame.midY)
-        let prompt = app.staticTexts["timer.folded-prompt"]
-        XCTAssertEqual(prompt.label, "Hold to start")
-        XCTAssertLessThan(diagram.frame.maxY, prompt.frame.minY)
-        XCTAssertGreaterThan(prompt.frame.midY, app.frame.minY + app.frame.height * 0.77)
+        try XCTSkipUnless(usesFoldedTimer(in: app, readout: timer), "Run with the Duo partially unfolded in portrait.")
 
-        let touch = prompt.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let cancel = diagram.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-        touch.press(forDuration: 0.5, thenDragTo: cancel, withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertEqual(timer.label, "Start timer")
-        XCTAssertEqual(prompt.label, "Hold to start")
-
-        let idleReadout = timer.frame
-        let idlePromptY = prompt.frame.midY
-        touch.press(forDuration: 0.5)
-        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
-        XCTAssertLessThan(timer.frame.midY, idleReadout.midY)
-        XCTAssertEqual(timer.frame.midY, app.frame.minY + app.frame.height / 4, accuracy: 12)
-        XCTAssertFalse(event.exists)
-        XCTAssertFalse(scramble.exists)
-        XCTAssertEqual(prompt.label, "Tap to stop")
-        XCTAssertLessThan(prompt.frame.midY, idlePromptY)
-        touch.tap()
-        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
-        XCTAssertTrue(event.waitForExistence(timeout: 5))
-        XCTAssertTrue(diagram.exists)
         XCTAssertTrue(summary.exists)
-        let plusTwo = app.buttons["timer.penalty.plusTwo"]
-        XCTAssertTrue(plusTwo.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(plusTwo.frame.minY, timer.frame.maxY)
-        XCTAssertLessThan(plusTwo.frame.maxY, app.frame.midY)
-        plusTwo.tap()
-        XCTAssertTrue(plusTwo.isSelected)
+        let initialCount = summary.value as? String
+        XCTAssertNotNil(initialCount)
+        XCTAssertTrue(diagram.exists)
+        let summaryRows = ["count", "mean", "best", "mo3", "ao5", "ao12"].map { elements["timer-summary.\($0)"] }
+        for (previous, current) in zip(summaryRows, summaryRows.dropFirst()) {
+            XCTAssertTrue(current.exists)
+            XCTAssertEqual(current.frame.minX, summary.frame.minX, accuracy: 1)
+            XCTAssertGreaterThan(current.frame.midY, previous.frame.midY)
+        }
+        // The text's accessibility frame can end above its row's bottom edge.
+        XCTAssertEqual(summaryRows.last?.frame.maxY ?? 0, diagram.frame.maxY, accuracy: 3)
+        XCTAssertLessThan(scramble.frame.maxY, diagram.frame.minY)
+        XCTAssertLessThan(summary.frame.maxX, diagram.frame.minX)
+        XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
+        XCTAssertGreaterThan(project.frame.minY, app.frame.midY)
+        XCTAssertLessThan(project.frame.maxY, timer.frame.minY)
+        XCTAssertEqual(project.frame.midY, hints.frame.midY, accuracy: 1)
+        for button in [project, hints] {
+            XCTAssertGreaterThanOrEqual(button.frame.width, 79.5)
+            XCTAssertEqual(button.frame.height, 56, accuracy: 0.5)
+        }
+        XCTAssertFalse(app.staticTexts["timer.folded-prompt"].exists)
+
+        let toolbarGap = project.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: app.frame.midX - project.frame.midX, dy: 0))
+        toolbarGap.tap()
         XCTAssertEqual(timer.label, "Start timer")
+
+        let projectFrame = project.frame
+        project.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.82)).tap()
+        let standardTab = app.buttons["event.mode.standard"]
+        XCTAssertTrue(standardTab.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(standardTab.frame.minY, projectFrame.maxY)
+        let threeByThree = app.buttons["event.choice.333"]
+        XCTAssertTrue(threeByThree.waitForExistence(timeout: 5))
+        threeByThree.tap()
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let diagramFrame = diagram.frame
+        hints.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.82)).tap()
+        let panel = app.navigationBars["Formula hints"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(panel.frame.minY, app.frame.midY)
+        let firstSolution = elements.matching(NSPredicate(format: "identifier BEGINSWITH %@", "assist.solution.")).firstMatch
+        XCTAssertTrue(firstSolution.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(firstSolution.frame.minY, app.frame.midY)
+        XCTAssertTrue(scramble.exists)
+        XCTAssertEqual(diagram.frame, diagramFrame)
+        XCTAssertFalse(timer.exists)
+
+        app.buttons["Done"].tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        XCTAssertEqual(summary.value as? String, initialCount)
     }
 
     @MainActor
@@ -1126,38 +1639,82 @@ final class SolveFlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333",
-                                "-timer.wcaInspection", "YES", "-timer.startDelayTenths", "20"]
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "YES", "-timer.startDelayTenths", "20"]
         app.launch()
         let timer = app.descendants(matching: .any)["timer.readout"]
-        XCTAssertTrue(timer.waitForExistence(timeout: 20))
-        try XCTSkipUnless(app.frame.width > 550 && app.frame.width < app.frame.height
-                          && timer.frame.midY < app.frame.minY + app.frame.height * 0.44,
-                          "Run with the Duo partially unfolded in portrait.")
+        XCTAssertTrue(app.descendants(matching: .any)["timer.scramble"].waitForExistence(timeout: 20))
+        try XCTSkipUnless(usesFoldedTimer(in: app, readout: timer), "Run with the Duo partially unfolded in portrait.")
 
-        let prompt = app.staticTexts["timer.folded-prompt"]
-        XCTAssertTrue(prompt.wait(for: \.label, toEqual: "Tap to inspect", timeout: 5))
-        let idlePromptY = prompt.frame.midY
-        let touch = prompt.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        touch.tap()
-        let inspection = app.descendants(matching: .any).matching(identifier: "timer.inspection").firstMatch
+        let readoutY = timer.frame.midY
+        let toolbarY = app.buttons["Event"].frame.midY
+        timerTouchTarget(timer).tap()
+        let inspection = app.descendants(matching: .any)["timer.inspection"]
         XCTAssertTrue(inspection.waitForExistence(timeout: 5))
-        let readoutY = inspection.frame.midY
-        XCTAssertEqual(readoutY, app.frame.minY + app.frame.height / 4, accuracy: 12)
-        XCTAssertEqual(prompt.label, "Press to start")
-        XCTAssertLessThan(prompt.frame.midY, idlePromptY)
+        XCTAssertEqual(inspection.frame.midY, readoutY, accuracy: 2)
+        XCTAssertTrue(app.descendants(matching: .any)["timer.scramble"].exists)
 
-        let cancel = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
-        touch.press(forDuration: 0.4, thenDragTo: cancel, withVelocity: .fast, thenHoldForDuration: 0.1)
+        let inspectionTouch = timerTouchTarget(inspection)
+        let cancel = inspectionTouch.withOffset(CGVector(dx: 0, dy: toolbarY - inspection.frame.midY))
+        inspectionTouch.press(forDuration: 0.4, thenDragTo: cancel, withVelocity: .fast, thenHoldForDuration: 0.1)
         XCTAssertTrue(inspection.exists)
-        XCTAssertEqual(inspection.frame.midY, readoutY, accuracy: 1)
-        XCTAssertEqual(prompt.label, "Press to start")
+        XCTAssertEqual(inspection.frame.midY, readoutY, accuracy: 2)
 
+        inspectionTouch.tap()
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        XCTAssertEqual(timer.frame.midY, readoutY, accuracy: 2)
+        XCTAssertFalse(app.staticTexts["timer.folded-stop"].exists)
+        timerTouchTarget(timer).tap()
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        let plusTwo = app.buttons["timer.penalty.plusTwo"]
+        XCTAssertTrue(plusTwo.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(plusTwo.frame.minY, timer.frame.maxY)
+        plusTwo.tap()
+        XCTAssertTrue(plusTwo.isSelected)
+    }
+
+    @MainActor
+    func testDuoFoldedPortraitLongScrambleLeavesRoomForSummaryAndDiagram() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "minx",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "0"]
+        app.launch()
+
+        let elements = app.descendants(matching: .any)
+        let timer = elements["timer.readout"]
+        let scramble = elements["timer.scramble"]
+        let diagram = elements["timer.scramble-diagram"]
+        let summary = elements["timer-summary.count"]
+        XCTAssertTrue(scramble.waitForExistence(timeout: 20))
+        try XCTSkipUnless(usesFoldedTimer(in: app, readout: timer), "Run with the Duo partially unfolded in portrait.")
+
+        XCTAssertFalse(summary.exists)
+        XCTAssertTrue(diagram.exists)
+        let diagramBeforeSolve = diagram.frame
+
+        let touch = timerTouchTarget(timer)
         touch.tap()
         XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
-        XCTAssertEqual(timer.frame.midY, readoutY, accuracy: 1)
         touch.tap()
-        XCTAssertTrue(prompt.wait(for: \.label, toEqual: "Tap to inspect", timeout: 5))
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(scramble.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(scramble.label.count, 200)
+        XCTAssertGreaterThanOrEqual(diagram.frame.height, 120)
+        XCTAssertLessThan(scramble.frame.maxY, summary.frame.minY)
+        XCTAssertLessThan(scramble.frame.maxY, diagram.frame.minY)
+        XCTAssertLessThan(summary.frame.maxX, diagram.frame.minX)
+        let leftEdge = app.buttons["Event"].frame.minX
+        let rightEdge = app.frame.maxX - (leftEdge - app.frame.minX)
+        XCTAssertEqual(summary.frame.minX, leftEdge, accuracy: 1)
+        XCTAssertEqual(diagram.frame.maxX, rightEdge, accuracy: 1)
+        XCTAssertEqual(diagramBeforeSolve.maxX, rightEdge, accuracy: 1)
+        XCTAssertEqual(diagramBeforeSolve.maxY, diagram.frame.maxY, accuracy: 1)
+        XCTAssertEqual(elements["timer-summary.best"].frame.maxY, diagram.frame.maxY, accuracy: 3)
+        XCTAssertLessThan(diagram.frame.maxY, app.frame.midY)
     }
 
     @MainActor
@@ -1167,10 +1724,15 @@ final class SolveFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchEnvironment["CUBEGIN_UI_TEST_UNRECOGNIZED_DUO"] = "1"
         app.launchArguments += ["-app.language", "en", "-scramble.standard", "333"]
         app.launch()
         try XCTSkipUnless(app.frame.width >= 750 && app.frame.width > app.frame.height,
                           "Run with the Duo inner display active in landscape.")
+
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        XCTAssertTrue(timer.waitForExistence(timeout: 10))
+        XCTAssertLessThan(timer.frame.midX - app.frame.minX, app.frame.width * 0.58)
 
         let results = app.buttons["side-nav.results"]
         XCTAssertTrue(results.waitForExistence(timeout: 5))
@@ -1236,15 +1798,20 @@ final class SolveFlowTests: XCTestCase {
         captureLandscapePage("Duo statistics scrolled", cutout: "right")
 
         settings.tap()
+        let settingsTitle = app.staticTexts["settings.title"]
+        let theme = app.buttons["settings.theme"]
+        XCTAssertTrue(theme.waitForExistence(timeout: 5))
+        let titleFrame = settingsTitle.frame
+        let themeY = theme.frame.midY
+        app.swipeUp()
+        XCTAssertTrue(!theme.exists || theme.frame.midY < themeY)
+        XCTAssertEqual(settingsTitle.frame, titleFrame)
+
         let dnf = app.switches["settings.results.includeDNFInWorst"]
-        XCTAssertTrue(dnf.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !dnf.isHittable { app.swipeUp() }
+        XCTAssertTrue(dnf.isHittable)
         XCTAssertLessThan(dnf.frame.maxX, settings.frame.minX)
         captureLandscapePage("Duo settings", cutout: "right")
-        let settingsTitle = app.staticTexts["settings.title"]
-        let titleFrame = settingsTitle.frame
-        let toggleY = dnf.frame.midY
-        app.swipeUp()
-        XCTAssertTrue(!dnf.exists || dnf.frame.midY < toggleY)
         XCTAssertEqual(settingsTitle.frame, titleFrame)
         captureLandscapePage("Duo settings scrolled", cutout: "right")
     }
@@ -1257,7 +1824,7 @@ final class SolveFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
 
         for (orientation, cutout) in [(UIDeviceOrientation.landscapeLeft, "left"), (.landscapeRight, "right")] {
             XCUIDevice.shared.orientation = orientation
@@ -1270,8 +1837,8 @@ final class SolveFlowTests: XCTestCase {
             XCTAssertTrue(home.waitForExistence(timeout: 10))
             home.tap()
             XCTAssertTrue(event.waitForExistence(timeout: 10))
+            XCTAssertTrue(hints.waitForExistence(timeout: 20))
             let leading = event.frame.minX
-            XCTAssertTrue(hints.exists)
             let trailing = hints.frame.maxX
             XCTAssertGreaterThanOrEqual(leading - app.frame.minX, 42)
             XCTAssertEqual(settings.frame.minX - trailing, 20, accuracy: 2) // Includes the capsule's 4pt inset.
@@ -1330,7 +1897,7 @@ final class SolveFlowTests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "222"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "sq1"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["side-nav.home"].waitForExistence(timeout: 5))
@@ -1338,19 +1905,18 @@ final class SolveFlowTests: XCTestCase {
 
         let picker = app.buttons["Event"]
         picker.tap()
-        let firstEvent = app.buttons["3x3x3"]
-        XCTAssertTrue(firstEvent.waitForExistence(timeout: 5))
+        let selected = app.buttons["event.choice.sq1"]
+        XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(selected.isSelected)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Landscape Event Picker"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        XCTAssertTrue(firstEvent.isHittable, "The top event must be visible when the picker opens")
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.exists)
         XCTAssertLessThanOrEqual(list.frame.maxY, app.frame.maxY, "The scroll viewport must fit on screen")
-        let initialFirstEventY = firstEvent.frame.minY
         let viewport = list.frame.intersection(app.frame)
-        XCTAssertFalse(viewport.isEmpty)
+        XCTAssertTrue(viewport.contains(selected.frame), "The selected row must be fully visible when the picker opens")
         // XCTest can report an empty hittable frame for the collection in landscape.
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let top = origin.withOffset(CGVector(
@@ -1361,16 +1927,11 @@ final class SolveFlowTests: XCTestCase {
             dx: viewport.midX - app.frame.minX,
             dy: viewport.minY + viewport.height * 0.75 - app.frame.minY
         ))
-        bottom.press(forDuration: 0.05, thenDragTo: top)
-        if firstEvent.exists {
-            XCTAssertLessThan(firstEvent.frame.minY, initialFirstEventY)
-        }
-        for _ in 0..<4 {
+        let firstEvent = app.buttons["event.choice.333"]
+        for _ in 0..<8 where !firstEvent.isHittable {
             top.press(forDuration: 0.05, thenDragTo: bottom)
-            if firstEvent.isHittable && abs(firstEvent.frame.minY - initialFirstEventY) <= 1 { break }
         }
         XCTAssertTrue(firstEvent.isHittable)
-        XCTAssertEqual(firstEvent.frame.minY, initialFirstEventY, accuracy: 1)
         firstEvent.tap()
         XCTAssertEqual(picker.value as? String, "3x3x3")
     }
@@ -1616,7 +2177,8 @@ final class SolveFlowTests: XCTestCase {
 
         let dnf = app.buttons["timer.penalty.dnf"]
         XCTAssertTrue(dnf.waitForExistence(timeout: 5))
-        dnf.tap()
+        XCTAssertGreaterThanOrEqual(dnf.frame.height, 44)
+        dnf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(dnf.isSelected)
         XCTAssertEqual(readout.label, "Start timer")
         dnf.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.55)
@@ -1630,6 +2192,93 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(summary.exists)
         summary.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.55)
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+    }
+
+    @MainActor
+    func testDeleteButtonConfirmsOnTapAndStartsTimerOnHold() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO"]
+        app.launch()
+
+        let hints = app.buttons["timer.formula-hints"]
+        let readout = app.descendants(matching: .any)["timer.readout"]
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        let touch = timerTouchTarget(readout)
+        touch.press(forDuration: 0.55)
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        touch.tap()
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+
+        let delete = app.buttons["Delete this solve"]
+        let confirmation = app.alerts["Delete this solve?"]
+        XCTAssertTrue(delete.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        delete.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(delete.wait(for: \.isHittable, toEqual: true, timeout: 5))
+
+        delete.press(forDuration: 0.55)
+        XCTAssertFalse(confirmation.exists)
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        touch.tap()
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        let summary = app.descendants(matching: .any)["timer-summary.count"]
+        XCTAssertEqual(summary.value as? String, "2 / 2")
+
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        let location = readout.frame
+        let screen = app.frame
+        let timerCenter = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: location.midX - screen.minX, dy: location.midY - screen.minY
+        ))
+        delete.tap()
+        let confirmDelete = confirmation.buttons["Delete"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        if ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4" {
+            // The system alert on the inner display overlaps the timer until its dismissal completes.
+            XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+            touch.tap()
+        } else {
+            timerCenter.tap()
+        }
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5),
+                      "The first touch after confirming deletion must start timing")
+        touch.tap()
+        XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        XCTAssertEqual(summary.value as? String, "2 / 2")
+    }
+
+    @MainActor
+    func testReadyTimerStartsAfterFingerMovement() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                                "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO",
+                                "-timer.startDelayTenths", "3", "-timer.swipe.left", "manualEntry",
+                                "-timer.swipe.right", "none"]
+        app.launch()
+
+        let readout = app.descendants(matching: .any)["timer.readout"]
+        let hints = app.buttons["timer.formula-hints"]
+        let offsets = [CGVector(dx: 14, dy: 0), CGVector(dx: 0, dy: 14), CGVector(dx: -70, dy: 0)]
+        for offset in offsets {
+            XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            let touch = timerTouchTarget(readout)
+            touch.press(forDuration: 0.8, thenDragTo: touch.withOffset(offset),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5), "Offset: \(offset)")
+            XCTAssertFalse(app.textFields["manual-result.time"].exists)
+            touch.tap()
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        }
     }
 
     @MainActor
@@ -1667,8 +2316,8 @@ final class SolveFlowTests: XCTestCase {
             app.buttons[option].tap()
         }
 
-        func swipe(to end: XCUICoordinate, hold: TimeInterval = 0.01) {
-            center.press(forDuration: hold, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        func swipe(to end: XCUICoordinate) {
+            center.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
         }
 
         func expectResult(_ result: String) {
@@ -1690,10 +2339,6 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
         let originalScramble = scramble.label
         let field = app.textFields["manual-result.time"]
-        swipe(to: left, hold: 0.5)
-        XCTAssertFalse(field.exists)
-        XCTAssertEqual(readout.label, "Start timer")
-
         swipe(to: center.withOffset(CGVector(dx: 22, dy: 0)))
         XCTAssertEqual(scramble.label, originalScramble)
         XCTAssertEqual(readout.label, "Start timer")
@@ -1707,6 +2352,10 @@ final class SolveFlowTests: XCTestCase {
         swipe(to: left)
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("0012345")
+        let enteredDigits = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "0012345"), object: field
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [enteredDigits], timeout: 5), .completed)
         app.buttons["Save"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
         expectResult("12.345")
@@ -1813,8 +2462,10 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "14.395+"), object: readout
         )], timeout: 5), .completed)
-        XCTAssertTrue(scramble.waitForExistence(timeout: 20))
-        XCTAssertNotEqual(scramble.label, originalScramble)
+        let newScramble = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == YES AND label != %@", originalScramble), object: scramble
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [newScramble], timeout: 20), .completed)
         XCTAssertEqual(summary["timer-summary.count"].value as? String, "1 / 1")
         XCTAssertFalse(summary["timer-summary.ao12"].exists)
 

@@ -414,7 +414,6 @@ final class AnalyticsIdentityStartup {
 
 #if CUBEGIN_TELEMETRY
 private actor CloudAnalyticsIdentityStore {
-    static let productionContainerID = "iCloud.io.github.deweyou.cubegin"
     private static let recordID = CKRecord.ID(recordName: "cubegin-analytics-user-id")
     private let container: CKContainer
     private var database: CKDatabase { container.privateCloudDatabase }
@@ -468,8 +467,55 @@ private actor CloudAnalyticsIdentityStore {
 }
 #endif
 
+enum UILayout {
+    enum Fold: String {
+        case closed
+        case partiallyOpen = "partially_open"
+        case fullyOpen = "fully_open"
+        case unknown
+    }
+
+    enum Surface {
+        case iPhone
+        case iPad
+        case duo(DuoDisplay, Fold)
+    }
+
+    static func value(surface: Surface, viewport: CGSize, windowFrame: CGRect, screenBounds: CGRect) -> String? {
+        guard viewport.width.isFinite, viewport.height.isFinite,
+              viewport.width > 0, viewport.height > 0 else { return nil }
+        let orientation = viewport.width > viewport.height ? "landscape" : "portrait"
+        switch surface {
+        case .iPhone:
+            return "iphone_\(orientation)"
+        case .iPad:
+            return "ipad_\(orientation)_\(coverage(windowFrame, screenBounds))"
+        case .duo(let display, let fold):
+            let displayName = switch display {
+            case .inner: "inner"
+            case .outer: "outer"
+            case .other: "unknown"
+            }
+            return "duo_\(displayName)_\(orientation)_\(fold.rawValue)_\(coverage(windowFrame, screenBounds))"
+        }
+    }
+
+    private static func coverage(_ window: CGRect, _ screen: CGRect) -> String {
+        let edges = [window.minX, window.minY, window.maxX, window.maxY,
+                     screen.minX, screen.minY, screen.maxX, screen.maxY]
+        guard edges.allSatisfy(\.isFinite), !window.isEmpty, !screen.isEmpty,
+              window.intersects(screen) else { return "unknown" }
+        let tolerance: CGFloat = 1
+        let fillsScreen = abs(window.minX - screen.minX) <= tolerance && abs(window.maxX - screen.maxX) <= tolerance
+            && abs(window.minY - screen.minY) <= tolerance && abs(window.maxY - screen.maxY) <= tolerance
+        return fillsScreen ? "full" : "partial"
+    }
+}
+
 @MainActor
 enum AppTelemetry {
+    static var windowLayout: @MainActor () -> String? = { nil }
+
     struct PerformanceMeasurement {
         let startedAt: ContinuousClock.Instant
         let consentGeneration: UInt64
@@ -624,7 +670,11 @@ enum AppTelemetry {
 #if CUBEGIN_TELEMETRY
         guard let duration = measurement?.duration(in: performanceConsentGeneration) else { return }
         let fields = metric.parameters(duration: duration)
-        recordAnalyticsEvent(TimerPerformanceMetric.eventName, fields: fields)
+        if case .cloudSync = metric {
+            recordAnalyticsEvent(TimerPerformanceMetric.eventName, fields: fields, includeUILayout: false)
+        } else {
+            recordAnalyticsEvent(TimerPerformanceMetric.eventName, fields: fields)
+        }
 #endif
     }
 
@@ -688,9 +738,10 @@ enum AppTelemetry {
 #endif
     }
 
-    static func analyticsParameters(_ fields: [String: Any]) -> [String: Any] {
+    static func analyticsParameters(_ fields: [String: Any], uiLayout: String? = nil) -> [String: Any] {
         var parameters = fields
         parameters["app_build"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        parameters["ui_layout"] = uiLayout
         return parameters
     }
 
@@ -746,16 +797,16 @@ enum AppTelemetry {
         nil
 #elseif DEBUG
         CloudKitResultsTransport.isAvailable
-            ? CloudAnalyticsIdentityStore(containerID: CloudKitResultsTransport.containerID)
+            ? CloudAnalyticsIdentityStore(containerID: CloudKitResultsTransport.Environment.development.containerID)
             : nil
 #else
-        CloudAnalyticsIdentityStore(containerID: CloudAnalyticsIdentityStore.productionContainerID)
+        CloudAnalyticsIdentityStore(containerID: CloudKitResultsTransport.Environment.production.containerID)
 #endif
     }()
 
-    private static func recordAnalyticsEvent(_ name: String, fields: [String: Any]) {
+    private static func recordAnalyticsEvent(_ name: String, fields: [String: Any], includeUILayout: Bool = true) {
         guard analyticsRequested else { return }
-        let parameters = analyticsParameters(fields)
+        let parameters = analyticsParameters(fields, uiLayout: includeUILayout ? windowLayout() : nil)
         if analyticsEnabled {
             Analytics.logEvent(name, parameters: parameters)
         } else if pendingAnalyticsEvents.count < 50 {
