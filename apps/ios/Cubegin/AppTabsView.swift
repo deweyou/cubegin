@@ -413,7 +413,10 @@ struct AppTabsView: View {
         let usesSideNavigation = sideNavigationInset != nil
         let railSpace = sideNavigationInset.map { max(0, sideNavigationWidth + $0) } ?? 0
 
-        let tabSelection = Binding(get: { selection }, set: selectTab)
+        // Swift 6.2.3 crashes when the setter is passed as a method reference.
+        let tabSelection = Binding(get: { selection }, set: { destination in
+            selectTab(destination)
+        })
 
         return TabView(selection: tabSelection) {
             Tab(value: Destination.home) {
