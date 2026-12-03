@@ -95,23 +95,25 @@ function git(args) {
 
 async function verifyIPA(version, build, ipa) {
   if (!/^[1-9]\d*$/.test(build)) throw new Error('Build number must be a positive integer');
-  const candidateTag = `app-candidate/ios/${build}`;
-  const commit = git(['rev-parse', '--verify', `${candidateTag}^{commit}`]);
-  if (git(['rev-parse', '--verify', `app-build/ios/${build}^{commit}`]) !== commit) {
-    throw new Error(`Build reservation and ${candidateTag} point to different commits`);
+  const records = JSON.parse(git(['show', 'HEAD:store-listing/ios/builds.json']));
+  if (records.bundleId !== 'io.github.deweyou.cubegin') {
+    throw new Error('Build records must belong to the Cubegin iOS app');
   }
 
-  const candidate = git(['for-each-ref', '--format=%(contents)', `refs/tags/${candidateTag}`]).split('\n');
-  for (const field of ['Bundle ID: io.github.deweyou.cubegin', `Version: ${version}`, `Build: ${build}`, `Commit: ${commit}`]) {
-    if (!candidate.includes(field)) throw new Error(`Missing candidate field ${field} in ${candidateTag}`);
+  const record = records.builds?.[build];
+  if (!record) throw new Error(`No build record for Cubegin iOS build ${build}`);
+  if (record.version !== version) throw new Error(`Build ${build} does not match version ${version}`);
+  const {commit, ipaSha256} = record;
+  if (!/^[a-f0-9]{40}$/.test(commit ?? '')) throw new Error(`Missing source commit for build ${build}`);
+  if (!/^[a-f0-9]{64}$/.test(ipaSha256 ?? '')) {
+    throw new Error(`No IPA checksum registered for build ${build}`);
   }
-  const receipt = candidate.find(line => /^IPA SHA-256: [a-f0-9]{64}$/.test(line));
-  if (!receipt) throw new Error(`No IPA checksum registered in ${candidateTag}`);
+  git(['merge-base', '--is-ancestor', commit, 'HEAD']);
 
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(ipa)) hash.update(chunk);
-  if (`IPA SHA-256: ${hash.digest('hex')}` !== receipt) {
-    throw new Error(`IPA does not match ${candidateTag}`);
+  if (hash.digest('hex') !== ipaSha256) {
+    throw new Error(`IPA does not match the record for build ${build}`);
   }
   console.log(`Verified Cubegin ${version} (${build}) at ${commit}`);
 }

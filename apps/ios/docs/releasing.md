@@ -12,10 +12,11 @@
 
 ## 预留、归档和登记
 
-- 在候选分支更新 Xcode 版本设置并提交。用 `git fetch origin --tags` 和 `git ls-remote --tags --refs origin 'refs/tags/app-build/ios/*'` 核对预留编号和提交。用 `app-build/ios/N` 轻量 tag 标记候选 SHA，将分支与该 tag 一起推送，例如 `git push --atomic origin HEAD:refs/heads/release/ios/0.1 refs/tags/app-build/ios/1`。如果编号被别的候选占用，获取最新状态再递增。远端已记录同一 SHA 时继续使用原编号。
+- 用 `git fetch origin --prune` 更新远端分支，核对 `main` 和仍在使用的 iOS 发布、补丁分支上的[构建记录](../../../store-listing/ios/builds.json)。同时查询 [App Store Connect 构建与上传历史](app-store-cli.md#预留构建号及-testflight)，在最高已用编号上递增。同一 App 的构建号串行预留。已有匹配的预留和源码时继续用原编号。
+- 在候选分支更新 Xcode 版本并提交。在构建记录的 `builds` 对象中新增一条以构建号为键的记录，填写 `version` 和该源码提交的完整 `commit`。提交记录并推送候选分支，从远端回读确认预留，再从记录指向的源码提交出包。推送冲突时先重新核对远端编号和记录。使用从旧正式 tag 创建的补丁分支时，先从最新 `main` 同步构建记录和上传脚本 `scripts/ios-store.mjs`。
 - 从已预留的 SHA 开始，运行 `node scripts/build-ios.mjs --app-only` 构建同一 checkout 的 SDK。核对生成绑定、正式团队签名和 CloudKit entitlement，并按 [真机诊断文档](testing.md#真机验证故障诊断) 配置正式诊断文件。
 - 用 Xcode Release Archive 归档。读归档里的 `CFBundleIdentifier`、`CFBundleShortVersionString`、`CFBundleVersion`，与商店草稿和候选记录互相核对。保留原始 `.xcarchive` 和匹配的 dSYM。将归档压成 ZIP 存入有权限控制的持久位置，用 `shasum -a 256 <archive.zip>` 生成校验和。若单独导出并上传 IPA，也保存该文件与校验和。
-- 用附注 tag `app-candidate/ios/N` 指向候选 SHA。注释记录 bundle ID、版本、build、完整 SHA、归档 ZIP 的 SHA-256、归档和 dSYM 的存放位置标识，以及适用的 IPA SHA-256。推送该 tag 前核对预留 tag 指向同一 SHA。重试前检查远端是否已有同一记录。已有记录冲突时保留现场，正式 tag 和候选记录禁止移动或覆盖。
+- 在原预留记录补充归档 ZIP 和 dSYM 的存放位置标识 `archive`、校验和 `archiveSha256`，以及适用的 `ipa`、`ipaSha256`。保留原版本和源码 SHA，提交并推送登记结果。重试时先回读远端已有记录，核对一致后复用同一产物。需要更换源码或产物时预留新构建号。
 - 导出用于 App Store Connect 分发的签名 IPA，关闭分发选项里的自动管理版本和构建号。按 [TestFlight CLI 工作流](app-store-cli.md#预留构建号及-testflight)校验登记的 IPA、上传、等待处理并核对内部测试组。若显示 `Missing Compliance`，根据候选及其实际依赖核对加密出口问卷，再继续 TestFlight。
 - CLI 上传遇到账号错误时，先核对后台有无该 build。若确认尚未收包且无法及时恢复 CLI 认证，可用已登录的 Transporter 交付同一份 IPA。1.0.0（8）曾因 `rsync` 的 `--extended-attributes` 选项不兼容而导出失败，将导出命令的 `PATH` 设为 `/usr/bin:/bin:/usr/sbin:/sbin` 后，同一个归档导出成功。
 

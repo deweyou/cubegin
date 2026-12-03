@@ -1,6 +1,6 @@
 # App Store Connect CLI
 
-从 [iOS 发包手册](releasing.md) 进入，在仓库根目录运行。商店操作默认走开源 `asc` 的 App Store Connect API。此流程按 [`asc` 7.4.0](https://github.com/rorkai/App-Store-Connect-CLI/releases/tag/7.4.0) 核对。归档、签名和导出继续用 Xcode，Git 标签记录候选来源。
+从 [iOS 发包手册](releasing.md) 进入，在仓库根目录运行。商店操作默认走开源 `asc` 的 App Store Connect API。此流程按 [`asc` 7.4.0](https://github.com/rorkai/App-Store-Connect-CLI/releases/tag/7.4.0) 核对。归档、签名和导出继续用 Xcode，仓库的[构建记录](../../../store-listing/ios/builds.json)登记候选来源。
 
 ## 认证和状态查询
 
@@ -15,13 +15,13 @@ asc workflow run ios-status VERSION:1.0.0
 
 ## 预留构建号及 TestFlight
 
-用 `asc builds list --app 6838818301 --platform IOS --paginate --output json` 查看跨版本已处理的构建，再用 `asc builds uploads list --app 6838818301 --platform IOS --paginate` 核对仍在处理的上传。与远端 `app-build/ios/*` 一起取最高已占用编号。`asc builds next-build-number` 可以辅助查询当前版本序列。按[发包手册](releasing.md#预留归档和登记)预留、归档、签名及登记后，再运行传输流程。
+用 `asc builds list --app 6838818301 --platform IOS --paginate --output json` 查看跨版本已处理的构建，再用 `asc builds uploads list --app 6838818301 --platform IOS --paginate` 核对仍在处理的上传。结合远端分支上的构建记录取最高已占用编号。`asc builds next-build-number` 可以辅助查询当前版本序列。按[发包手册](releasing.md#预留归档和登记)预留、归档、签名及登记后，在包含已提交登记记录的候选分支根目录运行传输流程。
 
 ```sh
 asc workflow run ios-testflight VERSION:1.0.0 BUILD_NUMBER:8 "IPA_PATH:$ipa_path"
 ```
 
-这个工作流校验 IPA 与 Git 候选的 SHA-256，上传后保存 Apple build ID，等待处理、分配至 Cubegin Internal，再回读内测组访问状态。仅在确认同版本、同构建号尚未收包时启动上传。若上传已成功但处理或分组失败，先从结果取得 run ID，再用 `asc workflow run ios-testflight --resume RUN_ID` 继续。若上传回执丢失，先用 `asc builds wait --app 6838818301 --platform IOS --version VERSION --build-number BUILD --timeout 50s --report-pending` 查找，查到 build 后按 ID 等待并加入内测组。用 `asc testflight groups list --build-id BUILD_ID` 确认 Cubegin Internal 有访问权。
+这个工作流从当前 Git 提交读取构建记录，核对 App、版本、构建号、源码和 IPA 的 SHA-256。上传后保存 Apple build ID，等待处理、分配至 Cubegin Internal，再回读内测组访问状态。仅在确认同版本、同构建号尚未收包时启动上传。若上传已成功但处理或分组失败，先从结果取得 run ID，再用 `asc workflow run ios-testflight --resume RUN_ID` 继续。若上传回执丢失，先用 `asc builds wait --app 6838818301 --platform IOS --version VERSION --build-number BUILD --timeout 50s --report-pending` 查找，查到 build 后按 ID 等待并加入内测组。用 `asc testflight groups list --build-id BUILD_ID` 确认 Cubegin Internal 有访问权。
 
 ## 商店资料
 
