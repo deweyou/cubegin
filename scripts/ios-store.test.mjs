@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
-import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -71,4 +72,53 @@ test('requires the exact app, build and internal group in a TestFlight receipt',
   assert.equal(verify({...receipt, buildId: 'old-build'}).status, 1);
   assert.equal(verify({...receipt, groups: []}).status, 1);
   assert.equal(verify({...receipt, groups: [{...groups[0], type: 'external'}]}).status, 1);
+});
+
+test('verifies IPA bytes against a committed build record without candidate tags', t => {
+  const directory = stagingDirectory(t);
+  const git = (...args) => execFileSync('git', [
+    '-c', 'user.name=Cubegin Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args,
+  ], {cwd: directory, encoding: 'utf8'}).trim();
+  git('init', '-q');
+  git('commit', '-qm', 'Reserve source', '--allow-empty');
+  const commit = git('rev-parse', 'HEAD');
+  const scripts = join(directory, 'scripts');
+  const builds = join(directory, 'store-listing/ios');
+  mkdirSync(scripts);
+  mkdirSync(builds, {recursive: true});
+  const verifier = join(scripts, 'ios-store.mjs');
+  copyFileSync(script, verifier);
+  const ipa = join(directory, 'Cubegin.ipa');
+  const recordPath = join(builds, 'builds.json');
+  const originalBytes = 'original signed IPA bytes';
+  const ipaSha256 = createHash('sha256').update(originalBytes).digest('hex');
+  const records = {
+    bundleId: 'io.github.deweyou.cubegin',
+    builds: {
+      42: {version: '1.0.1', commit, ipaSha256},
+      43: {version: '1.0.1', commit},
+    },
+  };
+  writeFileSync(recordPath, JSON.stringify(records));
+  git('add', 'store-listing/ios/builds.json');
+  git('commit', '-qm', 'Register builds');
+  const verify = (version, build) => spawnSync(process.execPath, [
+    verifier, 'verify-ipa', version, build, ipa,
+  ], {encoding: 'utf8'});
+
+  writeFileSync(ipa, originalBytes);
+  const accepted = verify('1.0.1', '42');
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.stdout, new RegExp(commit));
+  assert.match(verify('1.0.2', '42').stderr, /does not match version/);
+  assert.match(verify('1.0.1', '43').stderr, /No IPA checksum/);
+  assert.match(verify('1.0.1', '44').stderr, /No build record/);
+
+  const replacementBytes = 'different IPA bytes';
+  writeFileSync(ipa, replacementBytes);
+  records.builds[42].ipaSha256 = createHash('sha256').update(replacementBytes).digest('hex');
+  writeFileSync(recordPath, JSON.stringify(records));
+  const rejected = verify('1.0.1', '42');
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /IPA does not match/);
 });
