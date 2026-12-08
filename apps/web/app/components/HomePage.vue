@@ -91,10 +91,6 @@ function showScreenshot(screenshot: Screenshot) {
           </picture>
         </h1>
         <p class="hero-summary">{{ content.summary }}</p>
-        <a v-if="appStoreListing" :href="appStoreListing.url" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
-          {{ content.download }}
-          <ArrowUpRight class="size-3.5" aria-hidden="true" />
-        </a>
         <ul class="features" role="list" :aria-label="content.featuresLabel">
           <li v-for="(feature, index) in content.features" :key="feature">
             <span v-if="index" class="feature-divider" aria-hidden="true">/</span>{{ feature }}
@@ -103,6 +99,10 @@ function showScreenshot(screenshot: Screenshot) {
         <ul class="supported-devices" role="list" :aria-label="content.devicesLabel">
           <li v-for="device in supportedDevices" :key="device">{{ device }}</li>
         </ul>
+        <a v-if="appStoreListing" :href="appStoreListing.url" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
+          {{ content.download }}
+          <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </a>
       </div>
       <div class="showcase">
         <button type="button" class="screen statistics" :aria-label="content.enlargeStatistics" @click="showScreenshot('statistics')">
