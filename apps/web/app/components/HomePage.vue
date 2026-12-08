@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download } from '@lucide/vue'
 import cubeginMark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-mark.svg?raw'
 import cubeginWordmarkDark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-wordmark-dark.svg?url'
 import cubeginWordmark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-wordmark.svg?url'
@@ -14,6 +15,7 @@ const copy = {
   'zh-Hans': {
     title: '魔方速拧计时器',
     summary: ['为魔方速拧设计的计时器，', '支持专项训练、成绩统计和 iCloud 同步。'],
+    download: '从 App Store 下载',
     capabilities: [
       { label: 'WCA 观察', tags: ['语音报时', '超时判罚'] },
       { label: '打乱与训练', tags: ['打乱公式', '打乱图', '辅助公式'] },
@@ -30,6 +32,7 @@ const copy = {
   en: {
     title: 'Speedcubing timer',
     summary: ['A timer built for speedcubing, with targeted drills, solve statistics, and iCloud sync.'],
+    download: 'Download on the App Store',
     capabilities: [
       { label: 'WCA inspection', tags: ['Voice alerts', 'Overtime penalties'] },
       { label: 'Scrambles & drills', tags: ['Scramble notation', 'Scramble diagrams', 'Formula hints'] },
@@ -53,6 +56,7 @@ const screenshotFiles = {
 type Screenshot = keyof typeof screenshotFiles
 
 const content = computed(() => copy[props.language])
+const appStoreUrl = useAppStoreUrl()
 const dialog = useTemplateRef<HTMLDialogElement>('preview')
 const selectedScreenshot = ref<Screenshot>('timer')
 const themePreference = useThemePreference()
@@ -89,6 +93,10 @@ function showScreenshot(screenshot: Screenshot) {
         <p class="hero-summary">
           <span v-for="phrase in content.summary" :key="phrase">{{ phrase }}</span>
         </p>
+        <Button v-if="appStoreUrl" as="a" :href="appStoreUrl" size="lg" class="mt-4">
+          <Download aria-hidden="true" />
+          {{ content.download }}
+        </Button>
         <dl class="capabilities">
           <div v-for="capability in content.capabilities" :key="capability.label" class="capability">
             <dt>{{ capability.label }}</dt>
