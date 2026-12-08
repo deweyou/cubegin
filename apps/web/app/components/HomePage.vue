@@ -16,13 +16,10 @@ const copy = {
     title: '魔方速拧计时器',
     summary: ['为魔方速拧设计的计时器，', '支持专项训练、成绩统计和 iCloud 同步。'],
     download: '从 App Store 下载',
-    capabilities: [
-      { label: 'WCA 观察', tags: ['语音报时', '超时判罚'] },
-      { label: '打乱与训练', tags: ['打乱公式', '打乱图', '辅助公式'] },
-      { label: '成绩统计', tags: ['成绩分组', '平均成绩', '用时趋势'] },
-      { label: 'iCloud 同步', tags: ['计时偏好', '语言与外观'] },
-      { label: '支持设备', tags: ['iPhone', 'iPhone Duo', 'iPad'] },
-    ],
+    featuresLabel: '主要功能',
+    features: ['WCA 观察', '打乱与训练', '成绩统计', 'iCloud 同步'],
+    devicesLabel: '支持设备',
+    devices: 'iPhone、iPhone Duo、iPad',
     close: '关闭',
     timer: '计时页',
     statistics: '统计页',
@@ -33,13 +30,10 @@ const copy = {
     title: 'Speedcubing timer',
     summary: ['A timer built for speedcubing, with targeted drills, solve statistics, and iCloud sync.'],
     download: 'Download on the App Store',
-    capabilities: [
-      { label: 'WCA inspection', tags: ['Voice alerts', 'Overtime penalties'] },
-      { label: 'Scrambles & drills', tags: ['Scramble notation', 'Scramble diagrams', 'Formula hints'] },
-      { label: 'Statistics', tags: ['Solve groups', 'Averages', 'Time trends'] },
-      { label: 'iCloud sync', tags: ['Timer preferences', 'Language & appearance'] },
-      { label: 'Devices', tags: ['iPhone', 'iPhone Duo', 'iPad'] },
-    ],
+    featuresLabel: 'Key features',
+    features: ['WCA inspection', 'Scrambles & drills', 'Statistics', 'iCloud sync'],
+    devicesLabel: 'Supported devices',
+    devices: 'iPhone, iPhone Duo, and iPad',
     close: 'Close',
     timer: 'Timer',
     statistics: 'Statistics',
@@ -103,13 +97,12 @@ function showScreenshot(screenshot: Screenshot) {
           {{ content.download }}
           <ArrowUpRight class="size-3.5" aria-hidden="true" />
         </a>
-        <dl class="capabilities">
-          <div v-for="capability in content.capabilities" :key="capability.label" class="capability">
-            <dt>{{ capability.label }}</dt>
-            <dd>
-              <span v-for="tag in capability.tags" :key="tag">{{ tag }}</span>
-            </dd>
-          </div>
+        <ul class="feature-tags" role="list" :aria-label="content.featuresLabel">
+          <li v-for="feature in content.features" :key="feature">{{ feature }}</li>
+        </ul>
+        <dl class="supported-devices">
+          <dt>{{ content.devicesLabel }}</dt>
+          <dd>{{ content.devices }}</dd>
         </dl>
       </div>
       <div class="showcase">
@@ -193,47 +186,35 @@ function showScreenshot(screenshot: Screenshot) {
 
 .hero-summary span { display: inline-block; max-width: 100%; }
 
-.capabilities {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: .5625rem 1.125rem;
-  max-width: 35rem;
-  margin: 1.375rem 0 0;
-  font-size: .875rem;
-  line-height: 1.5;
-}
-
-.capability {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: start;
-}
-
-.capability dt {
-  padding-block: .1875rem;
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.capability dd {
+.feature-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: .25rem .375rem;
-  min-width: 0;
-  margin: 0;
+  gap: .375rem;
+  margin: .75rem 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.capability dd span {
-  max-width: 100%;
+.feature-tags li {
   padding: .1875rem .5rem;
   border-radius: .375rem;
   background: color-mix(in srgb, var(--secondary) 75%, transparent);
-  color: var(--muted-foreground);
+  color: var(--secondary-foreground);
   font-size: .8125rem;
   line-height: 1.6;
-  overflow-wrap: anywhere;
 }
+
+.supported-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .625rem;
+  margin: .875rem 0 0;
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+
+.supported-devices dt { font-weight: 600; }
+.supported-devices dd { margin: 0; color: var(--muted-foreground); }
 
 .showcase {
   --shot-width: clamp(8rem, min(20.4vw, (var(--hero-height) - 5rem) / 2.7), 18.875rem);
@@ -312,15 +293,7 @@ function showScreenshot(screenshot: Screenshot) {
     margin-top: clamp(.75rem, 2.5dvh - .6rem, 1.375rem);
     font-size: 1rem;
   }
-  .capabilities {
-    grid-template-columns: minmax(4.75rem, 26%) minmax(0, 1fr);
-    gap: clamp(.375rem, .85dvh, .6875rem) .625rem;
-    width: fit-content;
-    margin-top: clamp(.875rem, 3.3dvh - .8125rem, 1.75rem);
-    text-align: start;
-    font-size: .8125rem;
-  }
-  .capability dd span { padding-inline: .375rem; line-height: 1.5; }
+  .feature-tags, .supported-devices { justify-content: center; }
   .showcase { --shot-width: clamp(6.75rem, 29vw, 11rem); width: min(100%, 26.25rem); }
   .screen { padding: .25rem; }
   .timer { left: 9%; top: 3%; }
