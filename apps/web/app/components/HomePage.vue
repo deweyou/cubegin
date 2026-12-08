@@ -14,7 +14,7 @@ const props = defineProps<{ language: 'zh-Hans' | 'en' }>()
 const copy = {
   'zh-Hans': {
     title: '魔方速拧计时器',
-    summary: ['为魔方速拧设计的计时器，', '支持专项训练、成绩统计和 iCloud 同步。'],
+    summary: '专为魔方速拧设计的计时器',
     download: '从 App Store 下载',
     featuresLabel: '主要功能',
     features: ['WCA 观察', '打乱与训练', '成绩统计', 'iCloud 同步'],
@@ -27,7 +27,7 @@ const copy = {
   },
   en: {
     title: 'Speedcubing timer',
-    summary: ['A timer built for speedcubing, with targeted drills, solve statistics, and iCloud sync.'],
+    summary: 'A timer built for speedcubing',
     download: 'Download on the App Store',
     featuresLabel: 'Key features',
     features: ['WCA inspection', 'Scrambles & drills', 'Statistics', 'iCloud sync'],
@@ -64,7 +64,7 @@ useSiteSeo(
   'home',
   () => props.language,
   () => `Cubegin | ${content.value.title}`,
-  () => content.value.summary.join(''),
+  () => content.value.summary,
 )
 
 if (appStoreListing) {
@@ -90,9 +90,7 @@ function showScreenshot(screenshot: Screenshot) {
             <img :src="cubeginWordmark" alt="cubegin" width="702" height="195">
           </picture>
         </h1>
-        <p class="hero-summary">
-          <span v-for="phrase in content.summary" :key="phrase">{{ phrase }}</span>
-        </p>
+        <p class="hero-summary">{{ content.summary }}</p>
         <a v-if="appStoreListing" :href="appStoreListing.url" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
           {{ content.download }}
           <ArrowUpRight class="size-3.5" aria-hidden="true" />
@@ -184,8 +182,6 @@ function showScreenshot(screenshot: Screenshot) {
   line-height: 1.5;
   text-wrap: balance;
 }
-
-.hero-summary span { display: inline-block; max-width: 100%; }
 
 .hero-copy { container-type: inline-size; }
 
@@ -320,8 +316,4 @@ function showScreenshot(screenshot: Screenshot) {
   .statistics { right: 7%; top: 12%; rotate: 7deg; }
 }
 
-@media (min-width: 360px) and (max-width: 760px) {
-  /* Trailing full-width punctuation makes both centered Chinese lines appear left of the logo. */
-  .hero-summary:lang(zh-Hans) > span { translate: .4em 0; }
-}
 </style>
