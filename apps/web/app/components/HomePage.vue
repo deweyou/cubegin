@@ -99,7 +99,7 @@ function showScreenshot(screenshot: Screenshot) {
         <ul class="supported-devices" role="list" :aria-label="content.devicesLabel">
           <li v-for="device in supportedDevices" :key="device">{{ device }}</li>
         </ul>
-        <a v-if="appStoreListing" :href="appStoreListing.url" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
+        <a v-if="appStoreListing" :href="appStoreListing.url" class="download-link inline-flex min-h-11 items-center gap-1.5 underline-offset-4 hover:underline focus-visible:underline">
           {{ content.download }}
           <ArrowUpRight class="size-3.5" aria-hidden="true" />
         </a>
@@ -176,10 +176,10 @@ function showScreenshot(screenshot: Screenshot) {
 
 .hero-summary {
   max-width: 30rem;
-  margin: 1rem 0 0;
-  font-size: clamp(1.125rem, 1.55vw, 1.375rem);
-  font-weight: 500;
-  line-height: 1.5;
+  margin: .75rem 0 0;
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  font-weight: 600;
+  line-height: 1.4;
   text-wrap: balance;
 }
 
@@ -189,7 +189,7 @@ function showScreenshot(screenshot: Screenshot) {
   display: grid;
   grid-template-columns: repeat(4, max-content);
   row-gap: .25rem;
-  margin: .75rem 0 0;
+  margin: 1.625rem 0 0;
   padding: 0;
   list-style: none;
   color: var(--foreground);
@@ -218,7 +218,7 @@ function showScreenshot(screenshot: Screenshot) {
   display: flex;
   flex-wrap: wrap;
   gap: .375rem;
-  margin: .875rem 0 0;
+  margin: .625rem 0 0;
   padding: 0;
   list-style: none;
   font-size: .75rem;
@@ -230,6 +230,13 @@ function showScreenshot(screenshot: Screenshot) {
   border-radius: 999px;
   background: var(--secondary);
   color: var(--secondary-foreground);
+}
+
+.download-link {
+  margin-top: 1rem;
+  color: var(--primary);
+  font-size: .9375rem;
+  font-weight: 600;
 }
 
 .showcase {
@@ -305,11 +312,10 @@ function showScreenshot(screenshot: Screenshot) {
     text-align: center;
   }
   .hero-logo { font-size: clamp(2.6rem, 9vw, 3.5rem); }
-  .hero-summary {
-    margin-top: clamp(.75rem, 2.5dvh - .6rem, 1.375rem);
-    font-size: 1rem;
-  }
+  .hero-summary { font-size: 1.125rem; }
   .features, .supported-devices { justify-content: center; }
+  .features { margin-top: 1.25rem; }
+  .download-link { margin-top: .75rem; }
   .showcase { --shot-width: clamp(6.75rem, 29vw, 11rem); width: min(100%, 26.25rem); }
   .screen { padding: .25rem; }
   .timer { left: 9%; top: 3%; }
