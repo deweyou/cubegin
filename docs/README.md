@@ -15,7 +15,7 @@ Time solves or enter results manually, practice with event and training scramble
 
 [Explore the iOS app](https://github.com/deweyou/cubegin/blob/main/apps/ios/README.md)
 
-The Cubegin website has English and Simplified Chinese homepages with an App Store download button and iPhone screenshots that follow the website’s light or dark theme.
+The Cubegin website has English and Simplified Chinese homepages with an App Store download link and a Smart App Banner in Safari on supported Apple devices. The iPhone screenshots follow the website’s light or dark theme.
 
 ## Cube engine
 

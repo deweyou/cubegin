@@ -56,7 +56,7 @@ const screenshotFiles = {
 type Screenshot = keyof typeof screenshotFiles
 
 const content = computed(() => copy[props.language])
-const appStoreUrl = useAppStoreUrl()
+const appStoreListing = useAppStoreListing()
 const dialog = useTemplateRef<HTMLDialogElement>('preview')
 const selectedScreenshot = ref<Screenshot>('timer')
 const themePreference = useThemePreference()
@@ -72,6 +72,12 @@ useSiteSeo(
   () => `Cubegin | ${content.value.title}`,
   () => content.value.summary.join(''),
 )
+
+if (appStoreListing) {
+  useHead({
+    meta: [{ name: 'apple-itunes-app', content: `app-id=${appStoreListing.id}` }],
+  })
+}
 
 function showScreenshot(screenshot: Screenshot) {
   selectedScreenshot.value = screenshot
@@ -93,7 +99,7 @@ function showScreenshot(screenshot: Screenshot) {
         <p class="hero-summary">
           <span v-for="phrase in content.summary" :key="phrase">{{ phrase }}</span>
         </p>
-        <a v-if="appStoreUrl" :href="appStoreUrl" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
+        <a v-if="appStoreListing" :href="appStoreListing.url" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
           {{ content.download }}
           <ArrowUpRight class="size-3.5" aria-hidden="true" />
         </a>

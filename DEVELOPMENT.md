@@ -111,7 +111,7 @@ node --test apps/feedback/worker.test.mjs
 | `FEEDBACK_TO` 和 `send_email.destination_address` | 同一个已验证的 Gmail 收件地址 |
 | `FEEDBACK_ORIGINS` | 允许的官网来源，多个来源用逗号分隔 |
 | `NUXT_PUBLIC_FEEDBACK_ENDPOINT` | 官网表单使用的 Worker HTTPS URL，包含 `/api/feedback`。与官网同源时可以省略 |
-| `NUXT_PUBLIC_APP_STORE_ID` | 官网下载和评价入口使用的 App Store 数字 ID，默认为 Cubegin 的 `6838818301` |
+| `NUXT_PUBLIC_APP_STORE_ID` | 官网下载链接、Safari Smart App Banner 和评价入口使用的 App Store 数字 ID，默认为 Cubegin 的 `6838818301` |
 
 部署命令为 `npx wrangler deploy --config apps/feedback/wrangler.production.toml`。
 静态官网应在构建前配置公开变量。iOS 默认提交到 `https://cubegin.deweyou.me/api/feedback`，
