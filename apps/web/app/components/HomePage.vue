@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowUpRight } from '@lucide/vue'
 import cubeginMark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-mark.svg?raw'
 import cubeginWordmarkDark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-wordmark-dark.svg?url'
 import cubeginWordmark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-wordmark.svg?url'
@@ -12,15 +13,12 @@ const props = defineProps<{ language: 'zh-Hans' | 'en' }>()
 
 const copy = {
   'zh-Hans': {
-    title: '魔方速拧计时器',
-    summary: ['为魔方速拧设计的计时器，', '支持专项训练、成绩统计和 iCloud 同步。'],
-    capabilities: [
-      { label: 'WCA 观察', tags: ['语音报时', '超时判罚'] },
-      { label: '打乱与训练', tags: ['打乱公式', '打乱图', '辅助公式'] },
-      { label: '成绩统计', tags: ['成绩分组', '平均成绩', '用时趋势'] },
-      { label: 'iCloud 同步', tags: ['计时偏好', '语言与外观'] },
-      { label: '支持设备', tags: ['iPhone', 'iPhone Duo', 'iPad'] },
-    ],
+    title: '魔方计时器',
+    summary: '一款干净简洁的魔方计时器',
+    download: '从 App Store 下载',
+    featuresLabel: '主要功能',
+    features: ['WCA 观察', '打乱与训练', '成绩统计', 'iCloud 同步'],
+    devicesLabel: '支持设备',
     close: '关闭',
     timer: '计时页',
     statistics: '统计页',
@@ -28,15 +26,12 @@ const copy = {
     enlargeStatistics: '放大统计页',
   },
   en: {
-    title: 'Speedcubing timer',
-    summary: ['A timer built for speedcubing, with targeted drills, solve statistics, and iCloud sync.'],
-    capabilities: [
-      { label: 'WCA inspection', tags: ['Voice alerts', 'Overtime penalties'] },
-      { label: 'Scrambles & drills', tags: ['Scramble notation', 'Scramble diagrams', 'Formula hints'] },
-      { label: 'Statistics', tags: ['Solve groups', 'Averages', 'Time trends'] },
-      { label: 'iCloud sync', tags: ['Timer preferences', 'Language & appearance'] },
-      { label: 'Devices', tags: ['iPhone', 'iPhone Duo', 'iPad'] },
-    ],
+    title: 'Cube timer',
+    summary: 'A clean, simple cube timer',
+    download: 'Download on the App Store',
+    featuresLabel: 'Key features',
+    features: ['WCA inspection', 'Scrambles & drills', 'Statistics', 'iCloud sync'],
+    devicesLabel: 'Supported devices',
     close: 'Close',
     timer: 'Timer',
     statistics: 'Statistics',
@@ -44,6 +39,8 @@ const copy = {
     enlargeStatistics: 'Enlarge the statistics screenshot',
   },
 }
+
+const supportedDevices = ['iPhone', 'iPhone Duo', 'iPad']
 
 const screenshotFiles = {
   timer: { light: lightTimerScreenshot, dark: darkTimerScreenshot },
@@ -53,6 +50,7 @@ const screenshotFiles = {
 type Screenshot = keyof typeof screenshotFiles
 
 const content = computed(() => copy[props.language])
+const appStoreListing = useAppStoreListing()
 const dialog = useTemplateRef<HTMLDialogElement>('preview')
 const selectedScreenshot = ref<Screenshot>('timer')
 const themePreference = useThemePreference()
@@ -66,8 +64,14 @@ useSiteSeo(
   'home',
   () => props.language,
   () => `Cubegin | ${content.value.title}`,
-  () => content.value.summary.join(''),
+  () => content.value.summary,
 )
+
+if (appStoreListing) {
+  useHead({
+    meta: [{ name: 'apple-itunes-app', content: `app-id=${appStoreListing.id}` }],
+  })
+}
 
 function showScreenshot(screenshot: Screenshot) {
   selectedScreenshot.value = screenshot
@@ -86,17 +90,19 @@ function showScreenshot(screenshot: Screenshot) {
             <img :src="cubeginWordmark" alt="cubegin" width="702" height="195">
           </picture>
         </h1>
-        <p class="hero-summary">
-          <span v-for="phrase in content.summary" :key="phrase">{{ phrase }}</span>
-        </p>
-        <dl class="capabilities">
-          <div v-for="capability in content.capabilities" :key="capability.label" class="capability">
-            <dt>{{ capability.label }}</dt>
-            <dd>
-              <span v-for="tag in capability.tags" :key="tag">{{ tag }}</span>
-            </dd>
-          </div>
-        </dl>
+        <p class="hero-summary">{{ content.summary }}</p>
+        <ul class="features" role="list" :aria-label="content.featuresLabel">
+          <li v-for="(feature, index) in content.features" :key="feature">
+            <span v-if="index" class="feature-divider" aria-hidden="true">/</span>{{ feature }}
+          </li>
+        </ul>
+        <ul class="supported-devices" role="list" :aria-label="content.devicesLabel">
+          <li v-for="device in supportedDevices" :key="device">{{ device }}</li>
+        </ul>
+        <a v-if="appStoreListing" :href="appStoreListing.url" class="download-link inline-flex min-h-11 items-center gap-1.5 underline-offset-4 hover:underline focus-visible:underline">
+          {{ content.download }}
+          <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </a>
       </div>
       <div class="showcase">
         <button type="button" class="screen statistics" :aria-label="content.enlargeStatistics" @click="showScreenshot('statistics')">
@@ -170,55 +176,67 @@ function showScreenshot(screenshot: Screenshot) {
 
 .hero-summary {
   max-width: 30rem;
-  margin: 1rem 0 0;
-  font-size: clamp(1.125rem, 1.55vw, 1.375rem);
-  font-weight: 500;
-  line-height: 1.5;
+  margin: .75rem 0 0;
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  font-weight: 600;
+  line-height: 1.4;
   text-wrap: balance;
 }
 
-.hero-summary span { display: inline-block; max-width: 100%; }
+.hero-copy { container-type: inline-size; }
 
-.capabilities {
+.features {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: .5625rem 1.125rem;
-  max-width: 35rem;
-  margin: 1.375rem 0 0;
+  grid-template-columns: repeat(4, max-content);
+  row-gap: .25rem;
+  margin: 1.625rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted-foreground);
   font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.feature-divider {
+  margin-inline: .375rem;
+  color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  font-weight: 400;
+}
+
+@container (width < 20.5rem) {
+  .features { grid-template-columns: repeat(2, max-content); }
+  .features li:nth-child(3) .feature-divider { display: none; }
+}
+
+@container (width < 27rem) {
+  .features:lang(en) { grid-template-columns: repeat(2, max-content); }
+  .features:lang(en) li:nth-child(3) .feature-divider { display: none; }
+}
+
+.supported-devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  margin: .625rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: .75rem;
   line-height: 1.5;
 }
 
-.capability {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: start;
+.supported-devices li {
+  padding: .1875rem .625rem;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
 }
 
-.capability dt {
-  padding-block: .1875rem;
-  color: var(--foreground);
+.download-link {
+  margin-top: 1rem;
+  color: var(--primary);
+  font-size: .9375rem;
   font-weight: 600;
-}
-
-.capability dd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem .375rem;
-  min-width: 0;
-  margin: 0;
-}
-
-.capability dd span {
-  max-width: 100%;
-  padding: .1875rem .5rem;
-  border-radius: .375rem;
-  background: color-mix(in srgb, var(--secondary) 75%, transparent);
-  color: var(--muted-foreground);
-  font-size: .8125rem;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
 }
 
 .showcase {
@@ -294,27 +312,14 @@ function showScreenshot(screenshot: Screenshot) {
     text-align: center;
   }
   .hero-logo { font-size: clamp(2.6rem, 9vw, 3.5rem); }
-  .hero-summary {
-    margin-top: clamp(.75rem, 2.5dvh - .6rem, 1.375rem);
-    font-size: 1rem;
-  }
-  .capabilities {
-    grid-template-columns: minmax(4.75rem, 26%) minmax(0, 1fr);
-    gap: clamp(.375rem, .85dvh, .6875rem) .625rem;
-    width: fit-content;
-    margin-top: clamp(.875rem, 3.3dvh - .8125rem, 1.75rem);
-    text-align: start;
-    font-size: .8125rem;
-  }
-  .capability dd span { padding-inline: .375rem; line-height: 1.5; }
+  .hero-summary { font-size: 1.125rem; }
+  .features, .supported-devices { justify-content: center; }
+  .features { margin-top: 1.25rem; }
+  .download-link { margin-top: .75rem; }
   .showcase { --shot-width: clamp(6.75rem, 29vw, 11rem); width: min(100%, 26.25rem); }
   .screen { padding: .25rem; }
   .timer { left: 9%; top: 3%; }
   .statistics { right: 7%; top: 12%; rotate: 7deg; }
 }
 
-@media (min-width: 360px) and (max-width: 760px) {
-  /* Trailing full-width punctuation makes both centered Chinese lines appear left of the logo. */
-  .hero-summary:lang(zh-Hans) > span { translate: .4em 0; }
-}
 </style>

@@ -6,7 +6,7 @@ export default defineNuxtConfig({
   telemetry: false,
   runtimeConfig: {
     public: {
-      appStoreId: '',
+      appStoreId: '6838818301',
       feedbackEndpoint: '',
       siteUrl: '',
     },

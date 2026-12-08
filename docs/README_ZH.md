@@ -15,7 +15,7 @@ Cubegin 是一个魔方速拧计时和训练项目，包含原生 iPhone、iPad 
 
 [了解 iOS App](https://github.com/deweyou/cubegin/blob/main/apps/ios/README_ZH.md)
 
-Cubegin 官网提供中英文首页。iPhone 界面预览跟随网站的浅色或深色主题。
+Cubegin 官网的中英文首页均提供 App Store 下载链接，并在受支持的 Apple 设备上通过 Safari 显示 Smart App Banner。iPhone 界面预览跟随网站的浅色或深色主题。
 
 ## 魔方引擎
 

@@ -133,11 +133,16 @@ onBeforeUnmount(() => {
   gap: .25rem;
   min-height: var(--site-footer-height);
   margin-top: auto;
-  color: var(--muted-foreground);
 }
 .site-controls { margin-inline-start: auto; }
-.site-controls > :is(a, button), .nav-link { color: var(--muted-foreground); }
-.site-controls > :is(a, button):hover { color: var(--foreground); }
+
+:is(.site-controls, .site-footer) > :is(a, button) {
+  color: color-mix(in srgb, var(--muted-foreground) 76%, var(--background));
+}
+
+:is(.site-controls, .site-footer) > :is(a, button):is(:hover, :focus-visible) {
+  color: var(--foreground);
+}
 
 .nav-link {
   display: inline-flex;
@@ -145,6 +150,7 @@ onBeforeUnmount(() => {
   min-height: 2.5rem;
   padding-inline: .65rem;
   border-radius: .5rem;
+  color: var(--muted-foreground);
   font-size: .875rem;
   font-weight: 600;
   white-space: nowrap;

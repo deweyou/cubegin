@@ -63,11 +63,10 @@ const copy = computed(() => props.language === 'en' ? {
 const maxMessageLength = 200
 const savedEmailKey = 'cubegin.feedback.replyEmail'
 const emailPattern = /^[^\s@<>,;\p{Cc}]+@[^\s@<>,;\p{Cc}]+\.[^\s@<>,;\p{Cc}]+$/u
-const { appStoreId, feedbackEndpoint } = useRuntimeConfig().public
+const { feedbackEndpoint } = useRuntimeConfig().public
 const endpoint = feedbackEndpoint || (import.meta.dev ? 'http://127.0.0.1:4490/api/feedback' : '/api/feedback')
-const reviewURL = /^\d+$/.test(appStoreId)
-  ? `https://apps.apple.com/app/id${appStoreId}?action=write-review`
-  : undefined
+const appStoreListing = useAppStoreListing()
+const reviewURL = appStoreListing ? `${appStoreListing.url}?action=write-review` : undefined
 const message = ref('')
 const email = ref('')
 const website = ref('')
