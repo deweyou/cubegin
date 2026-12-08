@@ -14,7 +14,7 @@ const props = defineProps<{ language: 'zh-Hans' | 'en' }>()
 const copy = {
   'zh-Hans': {
     title: '魔方计时器',
-    summary: '简洁的魔方计时器',
+    summary: '一款干净简洁的魔方计时器',
     download: '从 App Store 下载',
     featuresLabel: '主要功能',
     features: ['WCA 观察', '打乱与训练', '成绩统计', 'iCloud 同步'],
@@ -27,7 +27,7 @@ const copy = {
   },
   en: {
     title: 'Cube timer',
-    summary: 'A simple cube timer',
+    summary: 'A clean, simple cube timer',
     download: 'Download on the App Store',
     featuresLabel: 'Key features',
     features: ['WCA inspection', 'Scrambles & drills', 'Statistics', 'iCloud sync'],
