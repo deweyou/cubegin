@@ -196,14 +196,16 @@ function showScreenshot(screenshot: Screenshot) {
   margin: .75rem 0 0;
   padding: 0;
   list-style: none;
-  color: var(--secondary-foreground);
-  font-size: .8125rem;
+  color: var(--foreground);
+  font-size: .875rem;
+  font-weight: 600;
   line-height: 1.6;
 }
 
 .feature-divider {
-  margin-inline: .5rem;
+  margin-inline: .375rem;
   color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  font-weight: 400;
 }
 
 @container (width < 20.5rem) {
@@ -211,7 +213,7 @@ function showScreenshot(screenshot: Screenshot) {
   .features li:nth-child(3) .feature-divider { display: none; }
 }
 
-@container (width < 25.5rem) {
+@container (width < 27rem) {
   .features:lang(en) { grid-template-columns: repeat(2, max-content); }
   .features:lang(en) li:nth-child(3) .feature-divider { display: none; }
 }
@@ -223,7 +225,7 @@ function showScreenshot(screenshot: Screenshot) {
   margin: .875rem 0 0;
   padding: 0;
   list-style: none;
-  font-size: .8125rem;
+  font-size: .75rem;
   line-height: 1.5;
 }
 
