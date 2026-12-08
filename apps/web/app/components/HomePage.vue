@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download } from '@lucide/vue'
+import { ArrowUpRight } from '@lucide/vue'
 import cubeginMark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-mark.svg?raw'
 import cubeginWordmarkDark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-wordmark-dark.svg?url'
 import cubeginWordmark from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-wordmark.svg?url'
@@ -93,10 +93,10 @@ function showScreenshot(screenshot: Screenshot) {
         <p class="hero-summary">
           <span v-for="phrase in content.summary" :key="phrase">{{ phrase }}</span>
         </p>
-        <Button v-if="appStoreUrl" as="a" :href="appStoreUrl" size="lg" class="mt-4">
-          <Download aria-hidden="true" />
+        <a v-if="appStoreUrl" :href="appStoreUrl" class="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline">
           {{ content.download }}
-        </Button>
+          <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </a>
         <dl class="capabilities">
           <div v-for="capability in content.capabilities" :key="capability.label" class="capability">
             <dt>{{ capability.label }}</dt>
