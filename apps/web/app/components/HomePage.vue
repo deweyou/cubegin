@@ -98,7 +98,9 @@ function showScreenshot(screenshot: Screenshot) {
           <ArrowUpRight class="size-3.5" aria-hidden="true" />
         </a>
         <ul class="features" role="list" :aria-label="content.featuresLabel">
-          <li v-for="feature in content.features" :key="feature">{{ feature }}</li>
+          <li v-for="(feature, index) in content.features" :key="feature">
+            <span v-if="index" class="feature-divider" aria-hidden="true">/</span>{{ feature }}
+          </li>
         </ul>
         <dl class="supported-devices">
           <dt>{{ content.devicesLabel }}</dt>
@@ -186,16 +188,33 @@ function showScreenshot(screenshot: Screenshot) {
 
 .hero-summary span { display: inline-block; max-width: 100%; }
 
+.hero-copy { container-type: inline-size; }
+
 .features {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem .875rem;
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  row-gap: .25rem;
   margin: .75rem 0 0;
   padding: 0;
   list-style: none;
   color: var(--secondary-foreground);
   font-size: .8125rem;
   line-height: 1.6;
+}
+
+.feature-divider {
+  margin-inline: .5rem;
+  color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+}
+
+@container (width < 20.5rem) {
+  .features { grid-template-columns: repeat(2, max-content); }
+  .features li:nth-child(3) .feature-divider { display: none; }
+}
+
+@container (width < 25.5rem) {
+  .features:lang(en) { grid-template-columns: repeat(2, max-content); }
+  .features:lang(en) li:nth-child(3) .feature-divider { display: none; }
 }
 
 .supported-devices {
