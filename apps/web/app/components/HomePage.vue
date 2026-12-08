@@ -192,9 +192,9 @@ function showScreenshot(screenshot: Screenshot) {
   margin: 1.625rem 0 0;
   padding: 0;
   list-style: none;
-  color: var(--foreground);
+  color: var(--muted-foreground);
   font-size: .875rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.6;
 }
 
