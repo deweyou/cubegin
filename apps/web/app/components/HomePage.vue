@@ -19,7 +19,6 @@ const copy = {
     featuresLabel: '主要功能',
     features: ['WCA 观察', '打乱与训练', '成绩统计', 'iCloud 同步'],
     devicesLabel: '支持设备',
-    devices: 'iPhone、iPhone Duo、iPad',
     close: '关闭',
     timer: '计时页',
     statistics: '统计页',
@@ -33,7 +32,6 @@ const copy = {
     featuresLabel: 'Key features',
     features: ['WCA inspection', 'Scrambles & drills', 'Statistics', 'iCloud sync'],
     devicesLabel: 'Supported devices',
-    devices: 'iPhone, iPhone Duo, and iPad',
     close: 'Close',
     timer: 'Timer',
     statistics: 'Statistics',
@@ -41,6 +39,8 @@ const copy = {
     enlargeStatistics: 'Enlarge the statistics screenshot',
   },
 }
+
+const supportedDevices = ['iPhone', 'iPhone Duo', 'iPad']
 
 const screenshotFiles = {
   timer: { light: lightTimerScreenshot, dark: darkTimerScreenshot },
@@ -102,10 +102,9 @@ function showScreenshot(screenshot: Screenshot) {
             <span v-if="index" class="feature-divider" aria-hidden="true">/</span>{{ feature }}
           </li>
         </ul>
-        <dl class="supported-devices">
-          <dt>{{ content.devicesLabel }}</dt>
-          <dd>{{ content.devices }}</dd>
-        </dl>
+        <ul class="supported-devices" role="list" :aria-label="content.devicesLabel">
+          <li v-for="device in supportedDevices" :key="device">{{ device }}</li>
+        </ul>
       </div>
       <div class="showcase">
         <button type="button" class="screen statistics" :aria-label="content.enlargeStatistics" @click="showScreenshot('statistics')">
@@ -220,14 +219,20 @@ function showScreenshot(screenshot: Screenshot) {
 .supported-devices {
   display: flex;
   flex-wrap: wrap;
-  gap: .25rem .625rem;
+  gap: .375rem;
   margin: .875rem 0 0;
+  padding: 0;
+  list-style: none;
   font-size: .8125rem;
   line-height: 1.5;
 }
 
-.supported-devices dt { font-weight: 600; }
-.supported-devices dd { margin: 0; color: var(--muted-foreground); }
+.supported-devices li {
+  padding: .1875rem .625rem;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
 
 .showcase {
   --shot-width: clamp(8rem, min(20.4vw, (var(--hero-height) - 5rem) / 2.7), 18.875rem);
