@@ -97,7 +97,7 @@ function showScreenshot(screenshot: Screenshot) {
           {{ content.download }}
           <ArrowUpRight class="size-3.5" aria-hidden="true" />
         </a>
-        <ul class="feature-tags" role="list" :aria-label="content.featuresLabel">
+        <ul class="features" role="list" :aria-label="content.featuresLabel">
           <li v-for="feature in content.features" :key="feature">{{ feature }}</li>
         </ul>
         <dl class="supported-devices">
@@ -186,19 +186,13 @@ function showScreenshot(screenshot: Screenshot) {
 
 .hero-summary span { display: inline-block; max-width: 100%; }
 
-.feature-tags {
+.features {
   display: flex;
   flex-wrap: wrap;
-  gap: .375rem;
+  gap: .25rem .875rem;
   margin: .75rem 0 0;
   padding: 0;
   list-style: none;
-}
-
-.feature-tags li {
-  padding: .1875rem .5rem;
-  border-radius: .375rem;
-  background: color-mix(in srgb, var(--secondary) 75%, transparent);
   color: var(--secondary-foreground);
   font-size: .8125rem;
   line-height: 1.6;
@@ -293,7 +287,7 @@ function showScreenshot(screenshot: Screenshot) {
     margin-top: clamp(.75rem, 2.5dvh - .6rem, 1.375rem);
     font-size: 1rem;
   }
-  .feature-tags, .supported-devices { justify-content: center; }
+  .features, .supported-devices { justify-content: center; }
   .showcase { --shot-width: clamp(6.75rem, 29vw, 11rem); width: min(100%, 26.25rem); }
   .screen { padding: .25rem; }
   .timer { left: 9%; top: 3%; }
