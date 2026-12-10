@@ -443,6 +443,48 @@ test('cube top views draw each joined sticker as one SVG path', async ({ page })
   }
 })
 
+test('2–7 top views keep the joined stickers during top-layer turns', async ({ page }) => {
+  test.setTimeout(40000)
+  await useSvgRenderer(page)
+  await page.goto('/en/playground/render/')
+  const scene = page.getByRole('img', { name: 'Puzzle render preview' })
+  const diagram = scene.locator('svg')
+  const joined = diagram.locator('path[stroke][fill]')
+  for (const order of [2, 3, 4, 5, 6, 7]) {
+    const id = String(order).repeat(3)
+    await selectPuzzle(page, id)
+    await expect(scene).toHaveAttribute('data-puzzle', id)
+    await page.getByRole('button', { name: 'Top', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Algorithm', exact: true }).fill('U')
+    await page.getByRole('button', { name: 'Apply algorithm' }).click()
+    const count = order ** 2 + 4 * order
+    await expect(joined).toHaveCount(count)
+    await expect(page.locator('[data-render-step]')).toHaveText('0 / 1')
+
+    const midFrameCounts = await diagram.evaluate(async svg => {
+      const paths = () => [...svg.querySelectorAll('path[stroke][fill]')]
+      const start = paths().map(path => path.getAttribute('d')).join(',')
+      const counts: number[] = []
+      const step = document.querySelector('[data-render-step]')
+      const play = document.querySelector<HTMLButtonElement>('button[aria-label="Play"]')
+      if (!play || !step) throw new Error('Missing playback controls')
+      const deadline = performance.now() + 4000
+      play.click()
+      while (step.textContent?.trim() === '0 / 1' && performance.now() < deadline) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        const current = paths()
+        if (step.textContent?.trim() === '0 / 1' && current.map(path => path.getAttribute('d')).join(',') !== start) {
+          counts.push(current.length)
+        }
+      }
+      return counts
+    })
+    expect(midFrameCounts.length).toBeGreaterThan(0)
+    expect(new Set(midFrameCounts)).toEqual(new Set([count]))
+    await expect(page.locator('[data-render-step]')).toHaveText('1 / 1')
+  }
+})
+
 test('the top view side colors meet at each diagonal seam with or without lower layers', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 950 })
   await page.goto('/en/playground/render/')

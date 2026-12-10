@@ -46,6 +46,8 @@ const pieces = (model: PlayerModel) => model.pieces as unknown as Piece[]
 const cubeCornerRadiusRatio = 0.17
 const cubeTopCornerRadiusRatio = 0.24
 const cubeDiagramGapRatio = 0.015
+const diagramUp = new Vector3(0, 1, 0)
+const diagramAlignmentTolerance = 0.0001
 
 function polygonGeometry(vertices: Vector3[], indices = vertices.slice(2).flatMap((_, i) => [0, i + 1, i + 2])) {
   const geometry = new BufferGeometry()
@@ -696,13 +698,22 @@ export function createPuzzleScene(
     const { view, distances, hidden, foldWidth, hiddenFaceRing, topFromApex, showLowerLayers } = presentation
     const topView = view === 'top'
     const diagram = isDiagramView(view)
-    const joinedCubeDiagram = topView && diagramTop && cubeEdgeBodies.size > 0
-      && [...groups.values()].every(group => {
-        world.set(1, 1, 1).applyQuaternion(group.quaternion)
-        return Math.abs(Math.abs(world.x) - 1) < 0.0001
-          && Math.abs(Math.abs(world.y) - 1) < 0.0001
-          && Math.abs(Math.abs(world.z) - 1) < 0.0001
-      })
+    const cubeTop = topView && cubeEdgeBodies.size > 0 ? diagramTop : undefined
+    const diagramYaw = new Map<Group, number>()
+    if (cubeTop) {
+      for (const group of groups.values()) {
+        // A turn about the viewing axis keeps one piece axis vertical. Draw its
+        // joined stickers in an axis-aligned frame, then rotate them back.
+        world.copy(diagramUp).applyQuaternion(rotation.copy(group.quaternion).invert())
+        if (Math.max(Math.abs(world.x), Math.abs(world.y), Math.abs(world.z)) < 1 - diagramAlignmentTolerance) continue
+        if (Math.abs(world.x) > 0.5) world.set(0, 0, 1)
+        else world.set(1, 0, 0)
+        world.applyQuaternion(group.quaternion)
+        const yaw = Math.atan2(-world.z, world.x)
+        const quarterTurn = Math.PI / 2
+        diagramYaw.set(group, yaw - Math.round(yaw / quarterTurn) * quarterTurn)
+      }
+    }
     if (puzzle.visible) {
       for (const group of groups.values()) {
         group.visible = !topView || !showLowerLayers || !diagramTop || group.position.y < diagramTop.depth - 0.67
@@ -748,6 +759,10 @@ export function createPuzzleScene(
         mesh.visible = true
         continue
       }
+      const yaw = diagramYaw.get(tile.owner)
+      const cubeHeight = cubeTop && tile.cubeSize ? cubeTop.depth * Math.SQRT2 + 0.02 : undefined
+      const tiltedCubeTile = cubeHeight !== undefined && yaw === undefined
+      if (yaw) normal.applyAxisAngle(diagramUp, -yaw)
       let nearest: Plane | undefined
       let best = -Infinity
       for (const plane of planes.values()) {
@@ -763,7 +778,10 @@ export function createPuzzleScene(
         // When a layer rotates around the viewing axis, its rim turns with it.
         fold = unfold({ ...nearest, normal }, fold.target)
       }
-      const topSticker = diagramTop?.face === nearest.face ? diagramTop : undefined
+      const topSticker = tiltedCubeTile
+        ? normal.y > diagramAlignmentTolerance ? cubeTop : undefined
+        : diagramTop?.face === nearest.face ? diagramTop : undefined
+      if (tiltedCubeTile && Math.abs(normal.y) > diagramAlignmentTolerance) fold = undefined
       // A distance also applies to the opposite face when the camera swings around.
       const opposite = oppositeFaces.get(nearest.face)
       const offset = distances.all ?? distances[nearest.face] ?? (opposite ? distances[opposite] : undefined)
@@ -771,7 +789,7 @@ export function createPuzzleScene(
       if (diagram) {
         if (!fold && !topSticker) continue
       } else if (panels ? !panel : !offset || nearest.normal.dot(perspective.position) > nearest.depth) continue
-      const joinCubeTile = joinedCubeDiagram && tile.cubeSize && best > 0.9999
+      const joinCubeTile = cubeHeight !== undefined && yaw !== undefined && best > 0.9999
       if (topSticker) {
         center.set(0, 0, 0)
         for (const vertex of vertices) center.add(vertex)
@@ -779,19 +797,25 @@ export function createPuzzleScene(
         const outline = tile.outline.geometry.getAttribute('position')
         for (const [i, vertex] of vertices.entries()) {
           world.copy(vertex).applyQuaternion(tile.owner.quaternion).add(tile.owner.position)
-          position.setXYZ(i, world.x, world.y, world.z)
+          position.setXYZ(i, world.x, cubeHeight ?? world.y, world.z)
           world.copy(vertex).sub(center).multiplyScalar(tile.cubeSize ? 1.08 : 1.18).add(center)
             .applyQuaternion(tile.owner.quaternion).add(tile.owner.position).addScaledVector(topSticker.normal, -0.016)
-          if (tile.cubeSize) roundCubeTopOutline(world, topSticker.depth, tile.cubeSize * cubeTopCornerRadiusRatio)
-          outline.setXYZ(i, world.x, world.y, world.z)
+          if (joinCubeTile && tile.cubeSize) {
+            if (yaw) world.applyAxisAngle(diagramUp, -yaw)
+            roundCubeTopOutline(world, topSticker.depth, tile.cubeSize * cubeTopCornerRadiusRatio)
+            if (yaw) world.applyAxisAngle(diagramUp, yaw)
+          }
+          outline.setXYZ(i, world.x, cubeHeight === undefined ? world.y : cubeHeight - 0.016, world.z)
         }
         outline.needsUpdate = true
         tile.outline.visible = true
         if (joinCubeTile && tile.cubeSize) {
-          for (const [i, vertex] of cubeDiagramTop(tile.owner.position, topSticker, tile.cubeSize).entries()) {
-            position.setXYZ(i, vertex.x, vertex.y, vertex.z)
+          center.copy(tile.owner.position)
+          if (yaw) center.applyAxisAngle(diagramUp, -yaw)
+          for (const [i, vertex] of cubeDiagramTop(center, topSticker, tile.cubeSize).entries()) {
+            if (yaw) vertex.applyAxisAngle(diagramUp, yaw)
+            position.setXYZ(i, vertex.x, cubeHeight, vertex.z)
           }
-          joinedCubeDiagrams.push(mesh)
         }
       } else if (fold) {
         if (topView) {
@@ -802,17 +826,32 @@ export function createPuzzleScene(
           if (fromHinge < -0.02 || fromHinge > (foldWidth ?? 1)) continue
         }
         if (joinCubeTile && tile.cubeSize) {
-          for (const [i, vertex] of cubeDiagramRim(tile.owner.position, fold, tile.cubeSize).entries()) {
-            position.setXYZ(i, vertex.x, vertex.y, vertex.z)
+          center.copy(tile.owner.position)
+          if (yaw) center.applyAxisAngle(diagramUp, -yaw)
+          for (const [i, vertex] of cubeDiagramRim(center, fold, tile.cubeSize).entries()) {
+            if (yaw) vertex.applyAxisAngle(diagramUp, yaw)
+            position.setXYZ(i, vertex.x, cubeHeight, vertex.z)
           }
           position.needsUpdate = true
           joinedCubeDiagrams.push(mesh)
           mesh.visible = renderer instanceof WebGLRenderer
           continue
         }
+        const tiltedSideTop = tiltedCubeTile
+          ? Math.max(...vertices.map(vertex => world.copy(vertex).applyQuaternion(tile.owner.quaternion).add(tile.owner.position).y))
+          : undefined
         for (const [i, vertex] of vertices.entries()) {
           world.copy(vertex).applyQuaternion(tile.owner.quaternion).add(tile.owner.position)
-            .sub(fold.hinge).applyQuaternion(fold.rotation).add(fold.hinge)
+          if (tiltedSideTop !== undefined && cubeHeight !== undefined && tile.cubeSize) {
+            // Keep the side strip attached to the rotating layer's silhouette.
+            const outward = world.dot(fold.acrossHinge)
+            const depth = MathUtils.clamp((tiltedSideTop - world.y) / tile.cubeSize, 0, 1)
+            const rim = tile.cubeSize * 0.32 * depth
+            world.addScaledVector(fold.acrossHinge, fold.hingeRadius + rim - outward)
+            position.setXYZ(i, world.x, cubeHeight - 0.008, world.z)
+            continue
+          }
+          world.sub(fold.hinge).applyQuaternion(fold.rotation).add(fold.hinge)
           if (topView) {
             // Compress the upper side row into an attached rim, mitered at the corners.
             const outward = world.dot(fold.acrossHinge) - fold.hingeRadius
@@ -828,7 +867,7 @@ export function createPuzzleScene(
             world.addScaledVector(fold.acrossHinge, 0.09)
           }
           world.addScaledVector(fold.target.normal, 0.02)
-          position.setXYZ(i, world.x, world.y, world.z)
+          position.setXYZ(i, world.x, cubeHeight === undefined ? world.y : cubeHeight - 0.008, world.z)
         }
       } else {
         const distance = (offset ?? 0) * model.cameraDistance / 285
@@ -848,7 +887,8 @@ export function createPuzzleScene(
         }
       }
       position.needsUpdate = true
-      mesh.visible = !joinCubeTile || !topSticker || renderer instanceof WebGLRenderer
+      if (cubeHeight !== undefined) joinedCubeDiagrams.push(mesh)
+      mesh.visible = cubeHeight === undefined || renderer instanceof WebGLRenderer
     }
   }
 
