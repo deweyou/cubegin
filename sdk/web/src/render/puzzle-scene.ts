@@ -959,7 +959,10 @@ export function createPuzzleScene(
     load, pose, present, paintTo, setFaceAppearance,
     perspectivePosition: () => perspective.position.clone(),
     setPerspectivePosition({ x, y, z }: CameraPosition) {
-      perspective.position.set(x, y, z)
+      const distance = Math.hypot(x, y, z)
+      if (!Number.isFinite(distance) || distance === 0) return
+      const radius = MathUtils.clamp(distance, controls.minDistance, controls.maxDistance)
+      perspective.position.set(x / distance * radius, y / distance * radius, z / distance * radius)
       controls.update()
     },
     dispose() {

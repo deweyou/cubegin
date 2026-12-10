@@ -719,11 +719,12 @@ test('render settings and paused position survive reload and switching workbench
   await expect(page).toHaveURL('/en/playground/render/')
 })
 
-test('a dragged camera and adjusted hidden-face distance restore the same projection', async ({ page }) => {
+test('a zoomed-out 7×7 camera and adjusted hidden-face distance restore the same projection', async ({ page }) => {
   await useSvgRenderer(page)
   await page.goto('/en/playground/render/')
   const scene = page.getByRole('img', { name: 'Puzzle render preview' })
-  await expect(scene).toHaveAttribute('data-puzzle', '333')
+  await selectPuzzle(page, '777')
+  await expect(scene).toHaveAttribute('data-puzzle', '777')
   await page.getByRole('button', { name: 'Hidden-face distance' }).click()
   await page.getByRole('slider', { name: 'L face distance', exact: true }).press('End')
   await page.getByRole('button', { name: 'Orbit', exact: true }).click()
@@ -735,7 +736,15 @@ test('a dragged camera and adjusted hidden-face distance restore the same projec
   await page.mouse.down()
   await page.mouse.move(x + bounds.height * 0.14, y + bounds.height * 0.04, { steps: 6 })
   await page.mouse.up()
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, 400)
   await expect(page).toHaveURL('/en/playground/render/')
+
+  await expect.poll(async () => page.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem('cubegin.render-workbench.v1') ?? '{}')
+    const orbit = new URLSearchParams(prefs.current).get('orbit')
+    return orbit ? Math.hypot(...orbit.split(',').map(Number)) : 0
+  })).toBeGreaterThan(100)
 
   const getPath = () => scene.locator('svg path').first().getAttribute('d')
   const before = (await getPath())!.match(/-?\d+(?:\.\d+)?/g)!.slice(0, 2).map(Number)

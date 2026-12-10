@@ -75,7 +75,7 @@ export function readRenderQuery(query: URLSearchParams): RenderSettings {
     },
     backgroundMode: bg === 'transparent' ? 'transparent' : isHex(bg) ? 'custom' : 'default',
     backgroundColor: isHex(bg) ? bg : '#f4f6fa',
-    orbit: orbit && length >= 1 && length <= 100 ? { x: orbit[0]!, y: orbit[1]!, z: orbit[2]! } : undefined,
+    orbit: orbit && Number.isFinite(length) && length > 0 ? { x: orbit[0]!, y: orbit[1]!, z: orbit[2]! } : undefined,
   }
 }
 
