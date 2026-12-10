@@ -55,7 +55,8 @@ pub use cubegin_scramble::training::{
 pub use cubegin_solver::assist::{AssistOptions, AssistResult, METHODS, solve_assist};
 
 pub use cubegin_playback::player::{
-    CameraOffset, player_frame, player_svg, player_svg_with_camera, player_timeline,
+    CameraOffset, cube_diagram_svg, player_frame, player_svg, player_svg_with_camera,
+    player_svg_with_foldouts, player_timeline,
 };
 pub use cubegin_solver::fmc::validate_fmc;
 

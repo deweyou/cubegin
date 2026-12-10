@@ -8,6 +8,8 @@ Web/WASM 包名为 `cubegin`，提供 18 类标准项目、94 类训练、完整
 
 用 `eventCatalog`、`typeCatalog`、`trainingCases` 和 `assistMethods` 查询 ID。 `playerFrame` 返回平台无关的拼块几何，`playerSvg` 返回投影后的帧，可传入相对默认视角的弧度偏移。界面和控件由接入方提供。
 
-打开 Cubegin 官网导航中的 **Playground** 即可试用 SDK。
+官网的 **打乱调试台** 生成打乱和最终状态展开图。**渲染调试台** 通过 Web SDK 的 `cubegin/render` 入口展示静态位置和 Three.js 打乱动画。
 
 [开发指南](https://github.com/deweyou/cubegin/blob/main/sdk/web/DEVELOPMENT.md)
+
+`cubeDiagramSvg(facelets, focus?)` 使用回放镜头绘制三阶三视图，输入为 URFDLB 贴纸状态。

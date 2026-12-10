@@ -3,7 +3,7 @@
 ## 开发
 
 需要 Rust 1.96.0、Node >=22.12 和 pnpm 10。Rust 构建由 Cargo 编排，
-SDK Playground 和官网共用 Nuxt 开发服务。
+两个调试台和官网共用 Nuxt 开发服务。
 
 ```sh
 cargo xtask check
@@ -18,10 +18,12 @@ pnpm test:e2e
 pnpm dev
 ```
 
-SDK Playground 位于 <http://127.0.0.1:4489/playground/>，英文版为 `/en/playground/`。
+「打乱生成」位于 <http://127.0.0.1:4489/playground/scramble/>，支持标准打乱、多盲、训练打乱和最终状态展开图。英文版位于 `/en/playground/scramble/`。访问 `/playground/` 或 `/en/playground/` 会跳转到对应语言的「打乱生成」。
 
-两种语言使用相同的查询参数。标签页通过 `mode=standard|training|assist` 切换，省略时打开标准打乱。切换标签会新增浏览历史。修改表单、生成打乱、选择解法、调整播放速度或改变回放步数，会更新当前地址。「复制配置链接」保存当前模式和表单选项，训练案例使用可重复的 `case` 参数。「复制回放链接」还保存回放项目 `event`、完整公式 `alg` 和已完成步数 `step`。例如 `/playground/?event=333&alg=R+U&step=1` 会在完成 R 后暂停。辅助求解的输入公式单独存为 `input`。
-页面使用 Web SDK 公开接口，提供标准打乱、训练案例、辅助求解、展开图和动画。按住动画上的鼠标左键拖动可旋转观察视角。
+「打乱生成」在浏览器本地记住上次使用的模式、项目、种子、训练案例、当前输入和已预览的打乱。多盲批次按生成时的种子和数量恢复。「复制配置链接」将当前设置写入分享链接。
+
+「魔方渲染」位于 <http://127.0.0.1:4489/playground/render/>，英文版位于 `/en/playground/render/`。原 `/render-playground/` 和 `/en/render-playground/` 链接会跳转到新地址。项目、公式草稿、视图、相机角度、回放步数、朝向、逐项目配色、隐藏面距离和背景均保存在本地浏览器。两个调试台仍可导入已有配置链接。导入时链接配置优先，并清理地址栏中的配置参数。例如 `/playground/render/?event=333&alg=R+U&step=1` 会在完成 R 后打开。
+
 Playwright 本地测试使用 Nuxt 开发服务，CI 使用同一提交生成的官网静态产物。
 
 ```sh
@@ -53,6 +55,19 @@ pnpm build:site
 两种构建都从仓库根目录下的[隐私政策](docs/privacy-policy.md)生成正文。
 iOS 也将同一份文件打包进 App，供离线查看。
 网页使用的 shadcn-vue 组件按 [MIT 许可](apps/web/LICENSE.shadcn-vue) 引入。Playground 的标签页、选择器、滑块等来自 [shadcn-vue New York v4 registry](https://github.com/unovue/shadcn-vue/tree/d2684d8/apps/v4/registry/new-york-v4/ui)，并沿用站点的主题变量。
+
+两个调试台通过顶部主导航的「调试台」下拉菜单切换。宽屏使用左侧预览和右侧设置，窄屏将设置排在预览下方。「魔方渲染」使用 Web SDK 的 `cubegin/render`，支持二至七阶、FTO、Square-1、Megaminx、Pyraminx、Skewb 和魔表。魔表支持透视和正视，以及指针、按钮、四角拨轮和翻面的打乱回放。Web 渲染器根据拼块姿态绘制拨轮，并为外壳、表盘和按钮补充倒角与层次。立体视图支持固定相机、拖动缩放和自动绕转。固定相机使用各魔方的默认视角，FTO 的角朝前和棱朝前各有预设。切换视图保留当前公式步数。距离滑杆按魔方配置显示，并以魔方尺寸的百分比表示。
+
+朝向按各魔方的几何结构提供有效的顶面与前面组合。金字塔用底面作为参照，Square-1 的顶面可选 U 或 D。FTO 的默认朝向在角朝前时显示 U / F，在棱朝前时显示 R / F。五魔方的立体视图参照 D / DBL，俯视图参照 U / F。切换视图保留已选朝向。配色按当前朝向逐面编辑。取消勾选色块旁的复选框后，这组贴纸使用统一的「未选中颜色」，默认是灰色。选色面板也可以隐藏贴纸并保留魔方本体。设置跟随贴纸转动，切换魔方后再切回来会保留本次页面里的设置，PNG 和视频导出沿用这些设置。
+
+背景可选默认、透明或自定义。默认模式的预览随主题变化，PNG 保留透明背景。自定义颜色同时用于预览、PNG 和视频。透明模式下，视频使用浅灰色背景。
+
+魔方选择器复用 iOS 资源目录中的 `Event-*.imageset/icon.svg` 图标。
+
+「导出」可下载当前帧的 1400 × 1400 px 透明 PNG，也可按当前构图导出已应用公式的完整视频。视频在浏览器本地生成，使用浏览器支持的 MP4 或 WebM 格式，录制过程中可以取消。
+
+`Top` 视图中，二至七阶和 Megaminx 把相邻贴纸折到主面边缘。二至七阶顶层转动时，贴合的侧边随层转动。三阶可选择显示下层。Square-1 同时展示上下两层和中层切片，Pyraminx 从尖顶上方向下看。Skewb 的 `Diagram` 展开两个侧面。
+
 
 正式官网设置 `NUXT_PUBLIC_SITE_URL` 为根域名，例如 `https://example.com`。静态站在构建前设置，SSR 在运行时设置。
 该值用于生成 canonical、语言互链、分享图绝对地址和 `/sitemap.xml`。网站地图包含中英文首页、Playground 和隐私政策。
@@ -238,7 +253,7 @@ println(scramble.algorithm)
 
 SDK 中的生成、求解等计算是同步接口，原生产品负责移出 UI 线程；Web 可使用
 `cubegin/worker` 的 `createWorkerClient`。各端均提供 `playerTimeline`、`playerFrame`、
-`playerSvg` 动画接口。SDK Playground 已有播放器；原生 UI 组件与真机渲染验收仍需另行完成。
+`playerSvg` 动画接口。浏览器播放器位于 `cubegin/render`。原生项目可消费同一套回放几何或 SVG 帧。
 
 详见[SDK 示例](docs/sdk.md)、[架构](docs/architecture.md)、[验证](docs/testing.md)、
 [来源](docs/provenance.md)和[交付状态](docs/status.md)。

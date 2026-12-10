@@ -2,13 +2,13 @@
 import { Languages, Mail, Moon, Sun } from '@lucide/vue'
 import cubeginDarkLogo from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-lockup-dark.svg?url'
 import cubeginLogo from '../../../ios/Design/LegacyIcons/brand/svg/cubegin-lockup.svg?url'
+import PlaygroundNavigation from '~/components/PlaygroundNavigation.vue'
 import { Button } from '~/components/ui/button'
 import { themeStorageKey } from '~/lib/theme'
 
 const route = useRoute()
 const isEnglish = computed(() => route.path === '/en' || route.path.startsWith('/en/'))
 const homePath = computed(() => isEnglish.value ? '/en/' : '/')
-const playgroundPath = computed(() => isEnglish.value ? '/en/playground/' : '/playground/')
 const languagePath = computed(() => isEnglish.value ? route.path.slice('/en'.length) || '/' : '/en' + route.path)
 const languageLabel = computed(() => isEnglish.value ? 'Switch to Simplified Chinese' : '切换到英文')
 const supportEmailLabel = computed(() => isEnglish.value ? 'Email support' : '邮件联系')
@@ -59,7 +59,7 @@ onBeforeUnmount(() => {
       </NuxtLink>
       <nav class="site-nav" :aria-label="isEnglish ? 'Main navigation' : '主导航'">
         <NuxtLink :to="homePath" class="nav-link">{{ isEnglish ? 'Home' : '首页' }}</NuxtLink>
-        <NuxtLink :to="playgroundPath" class="nav-link">{{ isEnglish ? 'Playground' : '调试台' }}</NuxtLink>
+        <PlaygroundNavigation :language="isEnglish ? 'en' : 'zh-Hans'" />
       </nav>
       <div class="site-controls">
         <Button as-child variant="ghost" size="icon" class="size-11">
@@ -167,6 +167,11 @@ onBeforeUnmount(() => {
   .site-controls { gap: 0; }
   .site-controls > :is(a, button) { width: 2.25rem; }
   .nav-link { padding-inline: .375rem; font-size: .8125rem; }
+}
+
+@media (max-width: 400px) {
+  .site-toolbar { display: grid; grid-template-columns: 1fr auto; row-gap: 0; }
+  .site-nav { grid-row: 2; grid-column: 1 / -1; }
 }
 
 @media (max-width: 360px) {

@@ -26,7 +26,13 @@ const geometry = await api.playerFrame('sq1', '(1,0) /', 1, 0.5);
 client.dispose();
 ```
 
-`playerTimeline` 返回 `schemaVersion: 1`、初始拼块几何和操作。`playerFrame` 和 `playerSvg` 接收已完成步数及下一步进度（0 到 1）。终点是 `(steps.length, 0)`，无效位置会报错。展开图是示意图，回放 SVG 采用正交 3D 投影。颜色与相机沿用旧版默认值。
+`playerTimeline` 返回 `schemaVersion: 1`、初始拼块几何和操作。`playerFrame` 和 `playerSvg` 接收已完成步数及下一步进度（0 到 1）。终点是 `(steps.length, 0)`，无效位置会报错。二至七阶的回放 SVG 采用透视投影，其他项目采用正交投影。
+
+Web SDK 的 `cubeDiagramSvg(facelets, focus?)` 接收三阶 URFDLB 状态字符串和可选贴纸索引，使用回放的默认视角生成三视图。
+
+Web SDK 的 `playerSvgWithFoldouts(event, algorithm, completed, progress, camera?)` 为二至七阶生成带隐藏面投影的回放帧。投影选择与当前镜头相对的三个面，并与中央立方体使用同一时刻的转动状态。
+
+浏览器可从 `cubegin/render` 导入 `createPuzzlePlayer`，使用引擎时间轴和帧来源显示静态模型或播放打乱。见 [Web SDK 渲染示例](../sdk/web/DEVELOPMENT.md#interactive-rendering)。
 
 ```swift
 import Cubegin

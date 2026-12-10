@@ -10,7 +10,7 @@ export default defineConfig(
     languageOptions: {globals: globals.node},
   },
   {
-    files: ['sdk/web/src/**/*.ts', 'apps/web/app/lib/playground.ts', 'apps/web/app/composables/usePlaygroundPlayback.ts', 'tests/e2e/**/*.ts', 'playwright.config.ts'],
+    files: ['sdk/web/src/**/*.ts', 'apps/web/app/lib/playground.ts', 'apps/web/app/lib/render-query.ts', 'apps/web/app/lib/workbench-storage.ts', 'tests/e2e/**/*.ts', 'playwright.config.ts'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
   },
 );

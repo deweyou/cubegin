@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import { initialThemeScript } from './app/lib/theme'
+import { localizedPaths } from './shared/utils/site-seo'
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-20',
@@ -22,6 +23,12 @@ export default defineNuxtConfig({
       ],
     },
   },
+  routeRules: {
+    '/playground': { redirect: { to: localizedPaths.playground['zh-Hans'], statusCode: 308 } },
+    '/en/playground': { redirect: { to: localizedPaths.playground.en, statusCode: 308 } },
+    '/render-playground': { redirect: { to: localizedPaths.renderPlayground['zh-Hans'], statusCode: 308 } },
+    '/en/render-playground': { redirect: { to: localizedPaths.renderPlayground.en, statusCode: 308 } },
+  },
   modules: ['shadcn-nuxt'],
   shadcn: {
     componentDir: './app/components/ui',
@@ -39,7 +46,12 @@ export default defineNuxtConfig({
 
       config.prerender ??= {}
       config.prerender.routes ??= []
-      config.prerender.routes.push('/', '/en', '/privacy', '/en/privacy', '/feedback', '/en/feedback', '/playground', '/en/playground', '/robots.txt')
+      config.prerender.routes.push(
+        '/', '/en', '/algorithms', '/en/algorithms', '/privacy', '/en/privacy',
+        '/feedback', '/en/feedback', '/robots.txt',
+        ...Object.values(localizedPaths.playground),
+        ...Object.values(localizedPaths.renderPlayground),
+      )
     },
   },
 })

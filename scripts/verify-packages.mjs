@@ -15,6 +15,7 @@ run('npm',['install','--ignore-scripts','--no-audit','--no-fund',resolve('dist',
 writeFileSync(join(consumer,'verify.mjs'),`
 import {createCubegin} from 'cubegin';
 import {createWorkerClient} from 'cubegin/worker';
+import {createPuzzleFrames, createPuzzlePlayer, renderPuzzles} from 'cubegin/render';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const wasmURL=new URL('../wasm/cubegin_wasm_bg.wasm',import.meta.resolve('cubegin'));
@@ -29,6 +30,14 @@ assert.equal(Object.keys(engine.typeCatalog()).length,112);
 assert.equal(engine.generateTraining('333.pll',42).event_id,'333');
 assert.ok(engine.solveAssist('333',['cross'],'R U F')[0].solutions.length);
 assert.ok(engine.playerSvg('sq1','(1,0) /',1,.5).includes('<polygon'));
+assert.equal(typeof createPuzzlePlayer,'function');
+assert.ok(renderPuzzles.some(puzzle=>puzzle.id==='clock'));
+const timeline=engine.playerTimeline('clock','UR3+ y2 U2-');
+const frames=createPuzzleFrames(timeline,(step,progress)=>engine.playerFrame('clock','UR3+ y2 U2-',step,progress));
+const finalClock=await frames.frameAt(frames.durationMs);
+assert.equal(finalClock.step,3);
+assert.deepEqual(finalClock.frame,engine.playerFrame('clock','UR3+ y2 U2-',3,0));
+
 
 console.log('Isolated npm consumer passed '+fixtures.length+' 3x3 and '+events.length+' event fixtures, solver replay, training, assist and player');
 `);
