@@ -21,6 +21,9 @@ export function createWorkerClient():WorkerClient {
     playerFrame:(event:string,algorithm:string,completed:number,progress:number)=>invoke('playerFrame',[event,algorithm,completed,progress]),
     playerSvg:(event:string,algorithm:string,completed:number,progress:number,camera?:CameraOffset)=>
       invoke('playerSvg',[event,algorithm,completed,progress,camera]),
+    playerSvgWithFoldouts:(event:string,algorithm:string,completed:number,progress:number,camera?:CameraOffset)=>
+      invoke('playerSvgWithFoldouts',[event,algorithm,completed,progress,camera]),
+    cubeDiagramSvg:(facelets:string,focus?:readonly number[])=>invoke('cubeDiagramSvg',[facelets,focus]),
     validateFmc:(scramble:string,solution:string)=>invoke('validateFmc',[scramble,solution]),
     generateBatch:(id:string,seed:number,count:number,options:TrainingOptions={})=>invoke('generateBatch',[id,seed,count,options]),
     typeCatalog:()=>invoke('typeCatalog',[]),

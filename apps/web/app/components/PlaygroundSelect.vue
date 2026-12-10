@@ -10,6 +10,7 @@ defineProps<{
   disabled?: boolean
   summary?: string
   compact?: boolean
+  hideLabel?: boolean
 }>()
 
 const selection = defineModel<Value>({ required: true })
@@ -21,7 +22,7 @@ function updateSelection(value: AcceptableValue | AcceptableValue[] | undefined)
 
 <template>
   <div :class="compact ? 'min-w-14' : 'grid min-w-0 gap-1.5'">
-    <Label :id="id + '-label'" :for="id" :class="{ 'sr-only': compact }">{{ label }}</Label>
+    <Label :id="id + '-label'" :for="id" :class="{ 'sr-only': compact || hideLabel }">{{ label }}</Label>
     <Select :model-value="selection" :multiple="Array.isArray(selection)" :disabled="disabled" @update:model-value="updateSelection">
       <SelectTrigger
         :id="id"
@@ -30,7 +31,7 @@ function updateSelection(value: AcceptableValue | AcceptableValue[] | undefined)
         :size="compact ? 'sm' : 'default'"
         class="w-full bg-background"
       >
-        <SelectValue v-if="summary !== undefined">{{ summary }}</SelectValue>
+        <SelectValue v-if="$slots.value || summary !== undefined"><slot name="value">{{ summary }}</slot></SelectValue>
         <SelectValue v-else />
       </SelectTrigger>
       <SelectContent position="popper" :side-offset="5" class="max-h-[min(18rem,var(--reka-select-content-available-height,18rem))]">

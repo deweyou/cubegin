@@ -23,6 +23,8 @@ export interface Engine {
   playerTimeline(event:string,algorithm:string):PlayerTimeline;
   playerFrame(event:string,algorithm:string,completed:number,progress:number):PlayerModel;
   playerSvg(event:string,algorithm:string,completed:number,progress:number,camera?:CameraOffset):string;
+  playerSvgWithFoldouts(event:string,algorithm:string,completed:number,progress:number,camera?:CameraOffset):string;
+  cubeDiagramSvg(facelets:string,focus?:readonly number[]):string;
   typeCatalog():Record<string,Record<string,unknown>>;
   trainingCases(id:string):{id:string;natural_weight:number}[];
   generateTraining(id:string,seed:number,options?:TrainingOptions):TrainingScramble;
@@ -57,6 +59,11 @@ export async function createCubegin(source?:BufferSource | URL | string):Promise
       return camera
         ? wasm.player_svg_with_camera(event,algorithm,completed,progress,camera.yaw,camera.pitch)
         : wasm.player_svg(event,algorithm,completed,progress);
+    }),
+    cubeDiagramSvg:(facelets,focus)=>call(()=>wasm.cube_diagram_svg(facelets,JSON.stringify(focus??null))),
+    playerSvgWithFoldouts:(event,algorithm,completed,progress,camera)=>call(()=>{
+      u32(completed);
+      return wasm.player_svg_with_foldouts(event,algorithm,completed,progress,camera?.yaw??0,camera?.pitch??0);
     }),
     validateFmc:(scramble,solution)=>JSON.parse(wasm.validate_fmc(scramble,solution)),
     generateBatch:(id,seed,count,options={})=>call(()=>{u32(seed);u32(count);return JSON.parse(wasm.generate_batch(id,seed,count,JSON.stringify(options)));}),

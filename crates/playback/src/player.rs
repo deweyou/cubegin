@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::LazyLock};
 mod clock_render;
+mod cube_diagram;
+mod cube_foldouts;
+pub use cube_diagram::cube_diagram_svg;
+pub use cube_foldouts::player_svg_with_foldouts;
 mod square1_render;
 
 static DATA: LazyLock<Value> =
@@ -39,6 +43,9 @@ impl Vector {
             y: self.y * s,
             z: self.z * s,
         }
+    }
+    fn dot(self, b: Self) -> f64 {
+        self.x * b.x + self.y * b.y + self.z * b.z
     }
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -121,6 +128,7 @@ pub fn player_timeline(event: &str, algorithm: &str) -> Result<PlayerTimeline, P
     if data.is_null() {
         return Err(invalid("no player model"));
     }
+    let is_cube = event_id.as_bytes()[0].is_ascii_digit();
     let tokens = tokenize(algorithm)?;
     if tokens.len() > 1000 {
         return Err(PuzzleError::AlgorithmTooLong);
@@ -141,9 +149,7 @@ pub fn player_timeline(event: &str, algorithm: &str) -> Result<PlayerTimeline, P
     let mut state = EventState::solved(event)?;
     let mut steps = Vec::new();
     for raw in tokens {
-        let token = if raw.chars().next().is_some_and(|c| "urfdlb".contains(c))
-            && event_id.as_bytes()[0].is_ascii_digit()
-        {
+        let token = if is_cube && raw.chars().next().is_some_and(|c| "urfdlb".contains(c)) {
             format!("{}w{}", raw[..1].to_uppercase(), &raw[1..])
         } else {
             raw.clone()
@@ -265,10 +271,17 @@ pub fn player_timeline(event: &str, algorithm: &str) -> Result<PlayerTimeline, P
         state = after;
     }
     let total_duration_ms = steps.iter().map(|s| s.duration_ms).sum();
+    let mut model = data["model"].clone();
+    if is_cube {
+        model["cameraOrbit"] = json!({
+            "yaw": 42_f64.to_radians(),
+            "pitch": 30_f64.to_radians(),
+        });
+    }
     Ok(PlayerTimeline {
         schema_version: 1,
         event_id: event.into(),
-        model: data["model"].clone(),
+        model,
         steps,
         total_duration_ms,
     })
@@ -340,7 +353,7 @@ fn apply_operation(model: &mut Value, op: &Value, t: f64) {
         p["position"] = serde_json::to_value(position).unwrap();
     }
 }
-/// Orthographic, depth-sorted SVG of the same 3D frame, usable on all platforms.
+/// Depth-sorted SVG of the same 3D frame, usable on all platforms.
 pub fn player_svg(
     event: &str,
     algorithm: &str,
@@ -374,13 +387,23 @@ impl SvgSurface {
         self.vertices.iter().map(|v| v.z).sum::<f64>() / self.vertices.len() as f64
     }
 
-    fn svg(&self, scale: f64, fill_seams: bool) -> String {
-        let points = self
-            .vertices
+    fn points(&self, view: &SvgView) -> String {
+        self.vertices
             .iter()
-            .map(|v| format!("{:.3},{:.3}", 150. + v.x * scale, 150. - v.y * scale))
+            .map(|vertex| {
+                let [x, y] = view.project(*vertex);
+                format!("{x:.3},{y:.3}")
+            })
             .collect::<Vec<_>>()
-            .join(" ");
+            .join(" ")
+    }
+
+    fn svg(&self, view: &SvgView, fill_seams: bool) -> String {
+        let points = self.points(view);
+        let diagram_index = self
+            .sticker_id
+            .strip_prefix("diagram:")
+            .map_or_else(String::new, |index| format!(r#" data-sticker="{index}""#));
         let color = &self.color;
         // Slightly overlap adjacent fragments to cover antialiasing gaps.
         if fill_seams {
@@ -389,7 +412,7 @@ impl SvgSurface {
             )
         } else {
             format!(
-                r##"<polygon points="{points}" fill="{color}" stroke="#111827" stroke-width="0.35"/>"##
+                r##"<polygon points="{points}" fill="{color}" stroke="#111827" stroke-width="0.35"{diagram_index}/>"##
             )
         }
     }
@@ -406,25 +429,62 @@ pub fn player_svg_with_camera(
         return Err(invalid("invalid camera offset"));
     }
     let model = player_frame(event, algorithm, completed, progress)?;
-    let scale = 400. / model["cameraDistance"].as_f64().unwrap();
-    let yaw = model["cameraOrbit"]["yaw"].as_f64().unwrap_or(0.6) + camera_offset.yaw;
-    let pitch = model["cameraOrbit"]["pitch"].as_f64().unwrap_or(0.5) + camera_offset.pitch;
-    let camera = Quaternion::axis(
-        Vector {
-            x: 1.,
-            y: 0.,
-            z: 0.,
-        },
-        pitch,
-    )
-    .mul(Quaternion::axis(
-        Vector {
-            x: 0.,
-            y: 1.,
-            z: 0.,
-        },
-        -yaw,
-    ));
+    let puzzle = base_event(event)?;
+    let view = SvgView::new(puzzle, &model, camera_offset);
+    let polygons = svg_geometry(puzzle, &model, &view);
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 300\" role=\"img\" aria-label=\"Puzzle animation frame\">{polygons}</svg>"
+    ))
+}
+
+struct SvgView {
+    camera: Quaternion,
+    scale: f64,
+    focal_distance: Option<f64>,
+}
+
+impl SvgView {
+    fn new(puzzle: &str, model: &Value, camera_offset: CameraOffset) -> Self {
+        let camera_distance = model["cameraDistance"].as_f64().unwrap();
+        let scale = 400. / camera_distance;
+        let yaw = model["cameraOrbit"]["yaw"].as_f64().unwrap_or(0.6) + camera_offset.yaw;
+        let pitch = model["cameraOrbit"]["pitch"].as_f64().unwrap_or(0.5) + camera_offset.pitch;
+        let camera = Quaternion::axis(
+            Vector {
+                x: 1.,
+                y: 0.,
+                z: 0.,
+            },
+            pitch,
+        )
+        .mul(Quaternion::axis(
+            Vector {
+                x: 0.,
+                y: 1.,
+                z: 0.,
+            },
+            -yaw,
+        ));
+        let focal_distance = puzzle.as_bytes()[0]
+            .is_ascii_digit()
+            .then_some(camera_distance * 1.8);
+        Self {
+            camera,
+            scale,
+            focal_distance,
+        }
+    }
+
+    fn project(&self, vertex: Vector) -> [f64; 2] {
+        let scale = self.focal_distance.map_or(self.scale, |distance| {
+            self.scale * distance / (distance - vertex.z)
+        });
+        [150. + vertex.x * scale, 150. - vertex.y * scale]
+    }
+}
+
+fn svg_geometry(puzzle: &str, model: &Value, view: &SvgView) -> String {
+    let camera = view.camera;
     let mut polygons = Vec::new();
     for p in model["pieces"].as_array().unwrap() {
         let pos: Vector = serde_json::from_value(p["position"].clone()).unwrap();
@@ -473,6 +533,26 @@ pub fn player_svg_with_camera(
             }
         }
         for (surface, color, front_only, sticker_id) in surfaces {
+            if let Some(distance) = view.focal_distance {
+                // A cube face is centered on its outward normal in cubie-local coordinates.
+                let center = surface
+                    .iter()
+                    .copied()
+                    .reduce(Vector::add)
+                    .unwrap()
+                    .scale(1. / surface.len() as f64);
+                let normal = camera.rotate(q.rotate(center));
+                let camera_center = camera.rotate(q.rotate(center).add(pos));
+                let toward_camera = Vector {
+                    x: 0.,
+                    y: 0.,
+                    z: distance,
+                }
+                .add(camera_center.scale(-1.));
+                if normal.dot(toward_camera) <= 0. {
+                    continue;
+                }
+            }
             let vertices = surface
                 .into_iter()
                 .map(|v| camera.rotate(q.rotate(v).add(pos)))
@@ -492,7 +572,6 @@ pub fn player_svg_with_camera(
             });
         }
     }
-    let puzzle = base_event(event)?;
     match puzzle {
         "clock" => {
             let rim = model["pieces"]
@@ -512,11 +591,8 @@ pub fn player_svg_with_camera(
         "sq1" => square1_render::sort_square1(&mut polygons),
         _ => polygons.sort_by(|a, b| a.mean_depth().total_cmp(&b.mean_depth())),
     }
-    Ok(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 300\" role=\"img\" aria-label=\"Puzzle animation frame\">{}</svg>",
-        polygons
-            .iter()
-            .map(|p| p.svg(scale, puzzle == "sq1"))
-            .collect::<String>()
-    ))
+    polygons
+        .iter()
+        .map(|polygon| polygon.svg(view, puzzle == "sq1"))
+        .collect()
 }

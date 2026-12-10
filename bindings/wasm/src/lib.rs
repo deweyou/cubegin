@@ -161,6 +161,32 @@ pub fn player_svg_with_camera(
     )
     .map_err(error)
 }
+
+#[wasm_bindgen]
+pub fn player_svg_with_foldouts(
+    event: &str,
+    algorithm: &str,
+    completed: u32,
+    progress: f64,
+    yaw: f64,
+    pitch: f64,
+) -> Result<String, JsValue> {
+    cubegin::events::player_svg_with_foldouts(
+        event,
+        algorithm,
+        completed as usize,
+        progress,
+        cubegin::events::CameraOffset { yaw, pitch },
+    )
+    .map_err(error)
+}
+
+#[wasm_bindgen]
+pub fn cube_diagram_svg(facelets: &str, focus_json: &str) -> Result<String, JsValue> {
+    let focus: Option<Vec<usize>> = serde_json::from_str(focus_json).map_err(error)?;
+    cubegin::events::cube_diagram_svg(facelets, focus.as_deref()).map_err(error)
+}
+
 #[wasm_bindgen]
 pub fn validate_fmc(scramble: String, solution: String) -> String {
     serde_json::to_string(&cubegin::events::validate_fmc(&scramble, &solution)).unwrap()

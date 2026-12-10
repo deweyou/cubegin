@@ -52,3 +52,49 @@ fn reject_invalid_seek_and_moves() {
     assert!(player_frame("333", "R", 0, f64::NAN).is_err());
     assert!(player_timeline("sq1", "(2,0) /").is_err());
 }
+
+#[test]
+fn cube_replay_shows_two_balanced_side_faces() {
+    for event in ["222", "333", "444", "555", "666", "777", "333oh"] {
+        let svg = player_svg(event, "", 0, 0.).unwrap();
+        let face_width = |color: &str| {
+            let fill = format!("fill=\"{color}\"");
+            let xs = svg
+                .split("<polygon points=\"")
+                .skip(1)
+                .filter(|polygon| polygon.contains(&fill))
+                .flat_map(|polygon| polygon.split_once('"').unwrap().0.split_whitespace())
+                .map(|point| point.split_once(',').unwrap().0.parse::<f64>().unwrap())
+                .collect::<Vec<_>>();
+            assert!(!xs.is_empty(), "{event}: missing face {color}");
+            xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+                - xs.iter().copied().fold(f64::INFINITY, f64::min)
+        };
+        let width_ratio = face_width("#ff0000") / face_width("#00ff00");
+        assert!(
+            (0.85..1.18).contains(&width_ratio),
+            "{event}: {width_ratio}"
+        );
+    }
+}
+
+#[test]
+fn front_on_cube_replay_only_projects_front_stickers() {
+    for (size, event) in (2..=7).zip(["222", "333", "444", "555", "666", "777"]) {
+        let svg = player_svg_with_camera(
+            event,
+            "",
+            0,
+            0.,
+            CameraOffset {
+                yaw: -42_f64.to_radians(),
+                pitch: -30_f64.to_radians(),
+            },
+        )
+        .unwrap();
+        assert_eq!(svg.matches("fill=\"#00ff00\"").count(), size * size);
+        for color in ["#ffffff", "#ff0000", "#ffff00", "#ff8000", "#0000ff"] {
+            assert!(!svg.contains(&format!("fill=\"{color}\"")));
+        }
+    }
+}

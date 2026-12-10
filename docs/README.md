@@ -17,9 +17,13 @@ Time solves or enter results manually, practice with event and training scramble
 
 The Cubegin website has English and Simplified Chinese homepages with an App Store download link and a Smart App Banner in Safari on supported Apple devices. The iPhone screenshots follow the website’s light or dark theme.
 
+Open **Algorithms** in the website navigation to browse 119 three-by-three CFOP cases with recognition diagrams.
+
 ## Cube engine
 
 The Rust engine provides standard and training scrambles, full and auxiliary solving, SVG puzzle diagrams, and 3D move playback. It is available through Swift, Kotlin and Web/WASM. Open **Playground** in the website navigation to try the Web SDK.
+
+The **Scramble Generator** creates scrambles and displays the final state net. The **Puzzle Renderer** uses `cubegin/render` and includes a 3D Clock preview and scramble playback. For sticker puzzles, it lets you set the starting orientation and edit the face colors for each puzzle. It can export the current view as a PNG with a transparent or custom-colored background, or record the full algorithm as a video in supported browsers.
 
 [Swift SDK](https://github.com/deweyou/cubegin/blob/main/sdk/swift/README.md) · [Android SDK](https://github.com/deweyou/cubegin/blob/main/sdk/android/README.md) · [Web SDK](https://github.com/deweyou/cubegin/blob/main/sdk/web/README.md)
 

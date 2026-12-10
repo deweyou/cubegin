@@ -3,7 +3,8 @@
   "description": "Rust-powered multi-puzzle scramble, solver, training and animation SDK",
   "repository": {"type": "git", "url": "git+https://github.com/deweyou/cubegin.git", "directory": "sdk/web"},
   "license": "GPL-3.0-only",
-  "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}, "./worker": {"types": "./dist/worker-client.d.ts", "import": "./dist/worker-client.js"}},
+  "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}, "./worker": {"types": "./dist/worker-client.d.ts", "import": "./dist/worker-client.js"}, "./render": {"types": "./dist/render/index.d.ts", "import": "./dist/render/index.js"}},
   "files": ["dist", "wasm", "LICENSE", "NOTICE", "README.md", "SDK.json"],
+  "dependencies": {"@types/three": "^0.187.0", "three": "^0.187.0"},
   "sideEffects": false
 }

@@ -13,6 +13,8 @@ Use `eventCatalog`, `typeCatalog`, `trainingCases` and `assistMethods` to discov
 IDs. `playerFrame` returns platform-neutral piece geometry; `playerSvg` returns a
 projected frame with optional camera offsets in radians. View widgets and product controls belong to the consumer.
 
-Try the SDK from **Playground** in the Cubegin website navigation.
+The site’s **Scramble Playground** shows final-state nets. The **Render Playground** uses the Web SDK’s Three.js entry point, `cubegin/render`, for static positions and animated scrambles.
 
 [Development guide](https://github.com/deweyou/cubegin/blob/main/sdk/web/DEVELOPMENT.md)
+
+`cubeDiagramSvg(facelets, focus?)` draws a three-face 3×3 diagram from URFDLB facelets using the playback camera.
