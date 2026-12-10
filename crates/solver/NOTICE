@@ -49,7 +49,9 @@ crates/tnoodle/LICENSE. Local changes and original reference are recorded there.
 Player geometry: legacy Cubegin player adapters at 79a1e4c. Pyraminx, Skewb
 and Megaminx reference cubing.js PuzzleGeometry static sticker coordinates and
 move mappings, https://github.com/cubing/cubing.js, MPL-2.0 OR GPL-3.0-or-later
-(GPL-3.0 option selected). No cubing.js or Three.js runtime is bundled.
+(GPL-3.0 option selected). The Rust engine does not bundle cubing.js or Three.js.
+The Web SDK declares Three.js as a separate MIT-licensed npm dependency.
+https://github.com/mrdoob/three.js
 Auxiliary solver transition/pruning tables and training case coordinates are
 derived from the legacy GPL Cubegin/cstimer implementation; see crate data READMEs.
 Cubegin is not an official WCA scramble program.
