@@ -686,6 +686,15 @@ actor ResultsPageReader {
             """, values: groupValues) { $0.double(0) }
     }
 
+    func averageTimesWithIDs() throws -> [(id: Solve.ID, time: Double?)] {
+        try Task.checkCancellation()
+        guard let reader = try open() else { return [] }
+        return try reader.connection.read("""
+            SELECT id, CASE penalty WHEN 'dnf' THEN NULL WHEN 'plusTwo' THEN seconds + 2 ELSE seconds END
+            FROM (\(matching)) ORDER BY solved_at DESC, id
+            """, values: groupValues) { (try $0.uuid(0), $0.double(1)) }
+    }
+
     func allIDs() throws -> Set<Solve.ID> {
         try Task.checkCancellation()
         guard let reader = try open() else { return [] }

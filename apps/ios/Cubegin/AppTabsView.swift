@@ -367,6 +367,19 @@ struct AppTabsView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             model.setCloudForegroundActive(false)
         }
+#if DEBUG && targetEnvironment(simulator)
+        .overlay(alignment: .topTrailing) {
+            let environment = ProcessInfo.processInfo.environment
+            if environment["CUBEGIN_UI_TEST_SCREENSHOT_NOTIFICATION"] == "1",
+               environment["CUBEGIN_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)) != nil {
+                Button("Simulate screenshot notification") {
+                    NotificationCenter.default.post(name: UIApplication.userDidTakeScreenshotNotification, object: nil)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("test.screenshot-notification")
+            }
+        }
+#endif
         .alert(language.text("提示", "Notice"), isPresented: Binding(get: { isActive && model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button(language.text("好", "OK")) { model.error = nil }
         } message: {
@@ -585,10 +598,45 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
 }
 
 // Fixed-size images keep native bars from overriding symbol point sizes.
-@MainActor private enum NavigationIcons {
+@MainActor enum NavigationIcons {
+    private static let solveDetailIconSide: CGFloat = 20
+
     static let results = icon("list.bullet")
     static let settings = icon("gearshape")
-    static let solveDetailDelete = icon("trash", side: 20)
+    static let solveDetailDelete = icon("trash", side: solveDetailIconSide)
+    static let solveDetailShare = icon("square.and.arrow.up", side: solveDetailIconSide)
+    static let shareScramble: UIImage = {
+        let size = CGSize(width: solveDetailIconSide, height: solveDetailIconSide)
+        let rows: [(y: CGFloat, strokes: [ClosedRange<CGFloat>])] = [
+            (4, [2...8, 11...18]),
+            (10, [2...6, 9...15]),
+            (16, [2...9, 12...17])
+        ]
+        return UIGraphicsImageRenderer(size: size).image { renderer in
+            let context = renderer.cgContext
+            context.setStrokeColor(UIColor.black.cgColor)
+            context.setLineWidth(1.8)
+            context.setLineCap(.round)
+            for (y, strokes) in rows {
+                for stroke in strokes {
+                    context.move(to: CGPoint(x: stroke.lowerBound, y: y))
+                    context.addLine(to: CGPoint(x: stroke.upperBound, y: y))
+                }
+            }
+            context.strokePath()
+        }.withRenderingMode(.alwaysTemplate)
+    }()
+    static let saveShareImage = icon("arrow.down.to.line", side: solveDetailIconSide)
+    static let shareSolveList = icon("list.bullet", side: solveDetailIconSide)
+    static let shareTrend = icon(ResultsChartMode.trend.icon, side: solveDetailIconSide)
+    static let shareDistribution = icon(ResultsChartMode.distribution.icon, side: solveDetailIconSide)
+
+    static var circularShareLabel: some View {
+        Image(uiImage: solveDetailShare)
+            // The share symbol carries more visual weight below its center.
+            .offset(y: -1.5)
+            .frame(width: solveDetailIconSide, height: solveDetailIconSide)
+    }
 
     private static func icon(_ name: String, side: CGFloat = 28) -> UIImage {
         let configuration = UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)
@@ -634,6 +682,63 @@ enum ResultsReviewEligibility {
 private struct AverageDestination: Hashable {
     let kind: SolveAverage
     let newestSolveID: Solve.ID
+}
+
+struct AverageSolveDetails: Identifiable {
+    let solves: [Solve]
+    let kind: SolveAverage
+    let summary: SolveAverage.Summary
+    let extremes: ResultExtremes
+
+    init(solves: [Solve], kind: SolveAverage, includesDNFInWorst: Bool) {
+        self.solves = solves
+        self.kind = kind
+        summary = kind.summarize(solves[...])
+        extremes = solves.indices.reduce(into: ResultExtremes(includesDNF: includesDNFInWorst)) { extremes, index in
+            extremes.record(solves[index].resultSeconds, at: index)
+        }
+    }
+
+    var id: Solve.ID { solves[0].id }
+    var fastest: Solve? { extremes.best.map { solves[$0] } }
+    // The overview includes DNF even when tile highlights omit it.
+    var slowest: Solve? {
+        summary.hasDNF ? solves.first { $0.penalty == .dnf } : extremes.worst.map { solves[$0] }
+    }
+    @MainActor var resultText: String { summary.mean.map(TimerModel.format) ?? "DNF" }
+}
+
+struct AverageSolveTile: View {
+    static let valueFont = Font.system(.caption, design: .monospaced).weight(.semibold)
+    static let shape = RoundedRectangle(cornerRadius: 12)
+
+    let solve: Solve
+    let highlightColor: Color?
+
+    var body: some View {
+        Text(solve.resultText)
+            .font(Self.valueFont)
+            .foregroundStyle(solve.penalty == .dnf ? .secondary : .primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .averageResultTileStyle(highlightColor: highlightColor)
+    }
+}
+
+extension View {
+    func averageResultTileLayout() -> some View {
+        padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, minHeight: 44)
+    }
+
+    func averageResultTileStyle(highlightColor: Color? = nil) -> some View {
+        let shape = AverageSolveTile.shape
+        return averageResultTileLayout()
+            .background(highlightColor?.opacity(0.15) ?? .clear, in: shape)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            .contentShape(shape)
+    }
 }
 
 private struct ResultsReadRequest<Query: Equatable>: Equatable {
@@ -684,6 +789,7 @@ private struct AverageDetailsLoader<Content: View>: View {
 }
 
 private struct ResultsView: View {
+    @State private var averageToShare: AverageSolveDetails?
     @AppStorage(ResultExtremes.includeDNFPreferenceKey) private var includesDNFInWorst = ResultExtremes.defaultIncludesDNF
     @AppStorage("results.didRequestAppStoreReview") private var didRequestAppStoreReview = false
     @Environment(\.requestReview) private var requestReview
@@ -701,6 +807,8 @@ private struct ResultsView: View {
     @State private var appliedListReset = 0
     @State private var statisticsGroup: ResultsGroupKey?
     @State private var statisticsSolves: [Solve] = []
+    @State private var statisticsChartFilters = ResultsChartFilters()
+    @State private var statisticsToShare: StatisticsShareRequest?
     @State private var refreshRequest = 0
     @State private var cloudChangePending = false
     @State private var contentVersion = 0
@@ -927,6 +1035,9 @@ private struct ResultsView: View {
                     endSelection()
                 }
             }
+            .sheet(item: $statisticsToShare) { request in
+                StatisticsSharePresentation(request: request)
+            }
             .onChange(of: model.currentGroup?.id) { _, _ in
                 averageKind = nil
                 endSelection()
@@ -936,6 +1047,9 @@ private struct ResultsView: View {
             }
             .onChange(of: statisticsVisible) { _, visible in
                 if !visible { lastStatisticsGroup = nil }
+            }
+            .onChange(of: groupKey) { _, _ in
+                statisticsChartFilters = ResultsChartFilters()
             }
             .toolbar(isPad ? .visible : .hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
@@ -947,6 +1061,9 @@ private struct ResultsView: View {
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         .sharedBackgroundVisibility(.hidden)
+                    }
+                    if !usesTopNavigation && canShareStatistics {
+                        ToolbarItem(placement: .topBarTrailing) { statisticsShareButton }
                     }
                 }
             }
@@ -1145,6 +1262,7 @@ private struct ResultsView: View {
                         projectPicker.frame(maxWidth: .infinity)
                     }
                     viewPicker.frame(maxWidth: .infinity, alignment: .trailing)
+                    if canShareStatistics { statisticsShareButton }
                 }
                 .frame(minHeight: 44)
             } else {
@@ -1160,9 +1278,31 @@ private struct ResultsView: View {
     }
 
     private var resultsProjectRow: some View {
-        projectPicker
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 44)
+        HStack {
+            projectPicker
+            Spacer(minLength: 0)
+            if canShareStatistics { statisticsShareButton }
+        }
+        .frame(height: 44)
+    }
+
+    private var canShareStatistics: Bool {
+        showsStatistics && statisticsGroup == groupKey && !displayedStatistics.isEmpty
+    }
+
+    private var statisticsShareButton: some View {
+        Button {
+            statisticsToShare = StatisticsShareRequest(event: model.event,
+                                                        group: model.currentGroup?.displayName ?? "Default",
+                                                        solves: displayedStatistics, filters: statisticsChartFilters)
+        } label: {
+            NavigationIcons.circularShareLabel
+        }
+        .tint(.primary)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(language.text("分享统计", "Share statistics"))
+        .accessibilityIdentifier("statistics.share")
     }
 
     private var resultsPickerRow: some View {
@@ -1318,7 +1458,7 @@ private struct ResultsView: View {
             let solves = displayedStatistics
             ResultsOverview(solves: solves, contentInsets: contentInsets,
                             tracksChartVisibility: showsStatistics, onChartViewed: onChartViewed,
-                            isVisible: statisticsVisible) { start in
+                            isVisible: statisticsVisible, chartFilters: $statisticsChartFilters) { start in
                 guard lastStatisticsGroup != group else { return }
                 let trigger: TimerPerformanceMetric.StatisticsTrigger = lastStatisticsGroup == nil ? .open : .groupChange
                 lastStatisticsGroup = group
@@ -1519,28 +1659,20 @@ private struct ResultsView: View {
     private func averageDetails(window: [Solve], kind: SolveAverage) -> some View {
         return Group {
             if window.count == kind.count {
-                let window = window[...]
-                let summary = kind.summarize(window)
-                let extremes = window.indices.reduce(into: ResultExtremes(includesDNF: includesDNFInWorst)) { extremes, index in
-                    extremes.record(window[index].resultSeconds, at: index)
-                }
-                let fastestSolve = extremes.best.map { window[$0] }
-                // The overview includes DNF even when tile highlights omit it.
-                let slowestSolve = summary.hasDNF
-                    ? window.first { $0.penalty == .dnf }
-                    : extremes.worst.map { window[$0] }
+                let details = AverageSolveDetails(solves: window, kind: kind, includesDNFInWorst: includesDNFInWorst)
+                let extremes = details.extremes
                 GeometryReader { geometry in
                     let spacing: CGFloat = 8
                     let availableWidth = geometry.size.width - 32
                     let columns = max(1, min(5, Int((availableWidth + spacing) / (averageSolveTileWidth + spacing))))
                     List {
                         Section {
-                            LabeledContent(language.text("平均成绩", "Average"), value: averageScoreText(summary))
-                            averageSingleRow(language.text("最快单次", "Fastest single"), solve: fastestSolve)
+                            LabeledContent(language.text("平均成绩", "Average"), value: details.resultText)
+                            averageSingleRow(language.text("最快单次", "Fastest single"), solve: details.fastest)
                                 .accessibilityIdentifier("average-detail.fastest")
-                            averageSingleRow(language.text("最慢单次", "Slowest single"), solve: slowestSolve)
+                            averageSingleRow(language.text("最慢单次", "Slowest single"), solve: details.slowest)
                                 .accessibilityIdentifier("average-detail.slowest")
-                            if let standardDeviation = summary.standardDeviation {
+                            if let standardDeviation = details.summary.standardDeviation {
                                 LabeledContent(language.text("标准差 σ", "Standard deviation σ"),
                                                value: TimerModel.format(standardDeviation))
                                     .accessibilityLabel(language.text("标准差", "Standard deviation"))
@@ -1576,6 +1708,20 @@ private struct ResultsView: View {
                         .listSectionMargins(.horizontal, 0)
                     }
                 }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            averageToShare = details
+                        } label: {
+                            NavigationIcons.circularShareLabel
+                        }
+                        .accessibilityLabel(language.text("分享成绩", "Share result"))
+                        .accessibilityIdentifier("average-detail.share")
+                    }
+                }
+                .sheet(item: $averageToShare) { average in
+                    AverageSharePresentation(average: average, resultsPersistence: model.resultsPersistence)
+                }
             } else {
                 ContentUnavailableView(language.text("此平均成绩已不可用", "This average is no longer available"), systemImage: "stopwatch")
             }
@@ -1608,21 +1754,10 @@ private struct ResultsView: View {
     }
 
     private func averageSolveTile(_ solve: Solve, highlight: (label: String, color: Color)?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12)
-        return Button {
+        Button {
             detailPath.append(solve.id)
         } label: {
-            Text(solve.resultText)
-                .font(.system(.caption, design: .monospaced).weight(.semibold))
-                .foregroundStyle(solve.penalty == .dnf ? .secondary : .primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(highlight?.color.opacity(0.15) ?? .clear, in: shape)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
-                .contentShape(shape)
+            AverageSolveTile(solve: solve, highlightColor: highlight?.color)
         }
         .buttonStyle(.plain)
         .accessibilityValue(highlight?.label ?? "")
@@ -1750,8 +1885,47 @@ func resultBestColor(for colorScheme: ColorScheme) -> Color {
     colorScheme == .dark ? Color(uiColor: .systemGreen) : Color(red: 0.10, green: 0.45, blue: 0.24)
 }
 
-private func resultWorstColor(for colorScheme: ColorScheme) -> Color {
+func resultWorstColor(for colorScheme: ColorScheme) -> Color {
     colorScheme == .dark ? Color(uiColor: .systemRed) : Color(red: 0.75, green: 0.14, blue: 0.18)
+}
+
+@MainActor
+struct ResultsStatisticsSummary {
+    let times: [Double?]
+    let validCount: Int
+    let mean: String
+    let fastest: String
+    let slowest: String
+    let kinds: [SolveAverage]
+
+    init(solves: [Solve]) {
+        times = solves.map(\.resultSeconds)
+        let valid = times.compactMap { $0 }
+        validCount = valid.count
+        mean = valid.isEmpty ? "—" : TimerModel.format(valid.reduce(0, +) / Double(valid.count))
+        let singles = times.enumerated().reduce(into: ResultExtremes(includesDNF: false)) { extrema, entry in
+            extrema.record(entry.element, at: entry.offset)
+        }
+        fastest = singles.best.map { solves[$0].resultText } ?? "—"
+        slowest = singles.worst.map { solves[$0].resultText } ?? "—"
+        kinds = SolveAverage.allCases.filter { solves.count >= $0.count }
+    }
+
+    static func averageText(_ kind: SolveAverage, window: ArraySlice<Solve>) -> String {
+        kind.summarize(window).mean.map(TimerModel.format) ?? "DNF"
+    }
+
+    func bestScores(solves: [Solve]) async throws -> [SolveAverage: String] {
+        var scores: [SolveAverage: String] = [:]
+        for kind in kinds {
+            let extrema = await kind.rollingExtremes(times, includesDNF: false)
+            try Task.checkCancellation()
+            scores[kind] = extrema.best.map { start in
+                Self.averageText(kind, window: solves[start..<(start + kind.count)])
+            } ?? "DNF"
+        }
+        return scores
+    }
 }
 
 private struct ResultsOverview: View {
@@ -1760,6 +1934,7 @@ private struct ResultsOverview: View {
     let tracksChartVisibility: Bool
     let onChartViewed: (ResultsChartMode) -> Void
     let isVisible: Bool
+    @Binding var chartFilters: ResultsChartFilters
     let onReady: (AppTelemetry.PerformanceMeasurement?) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
@@ -1774,27 +1949,21 @@ private struct ResultsOverview: View {
     }
 
     var body: some View {
-        let times = solves.map(\.resultSeconds)
-        let valid = times.compactMap { $0 }
-        let mean = valid.isEmpty ? nil : valid.reduce(0, +) / Double(valid.count)
-        let singles = times.enumerated().reduce(into: ResultExtremes(includesDNF: false)) { extrema, entry in
-            extrema.record(entry.element, at: entry.offset)
-        }
-        let availableKinds = SolveAverage.allCases.filter { solves.count >= $0.count }
-        let bestScores = bestAverages?.times == times ? bestAverages?.scores : nil
+        let summary = ResultsStatisticsSummary(solves: solves)
+        let bestScores = bestAverages?.times == summary.times ? bestAverages?.scores : nil
 
         Form {
             Section {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 16) {
-                    metric(language.text("有效 / 总次数", "Valid / Total"), value: "\(valid.count) / \(solves.count)")
-                    metric(language.text("总平均", "Overall mean"), value: mean.map(TimerModel.format) ?? "—")
-                    metric(language.text("单次最快", "Fastest single"), value: singles.best.map { solves[$0].resultText } ?? "—", color: resultBestColor(for: colorScheme))
-                    metric(language.text("单次最慢", "Slowest single"), value: singles.worst.map { solves[$0].resultText } ?? "—", color: resultWorstColor(for: colorScheme))
+                    metric(language.text("有效 / 总次数", "Valid / Total"), value: "\(summary.validCount) / \(solves.count)")
+                    metric(language.text("总平均", "Overall mean"), value: summary.mean)
+                    metric(language.text("单次最快", "Fastest single"), value: summary.fastest, color: resultBestColor(for: colorScheme))
+                    metric(language.text("单次最慢", "Slowest single"), value: summary.slowest, color: resultWorstColor(for: colorScheme))
                 }
                 .padding(.vertical, 10)
             }
 
-            if !availableKinds.isEmpty {
+            if !summary.kinds.isEmpty {
                 Section {
                     Grid(alignment: .trailing, horizontalSpacing: 7, verticalSpacing: 7) {
                         GridRow {
@@ -1810,8 +1979,8 @@ private struct ResultsOverview: View {
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 3)
 
-                        ForEach(availableKinds, id: \.self) { kind in
-                            let current = averageText(kind, window: solves.prefix(kind.count))
+                        ForEach(summary.kinds, id: \.self) { kind in
+                            let current = ResultsStatisticsSummary.averageText(kind, window: solves.prefix(kind.count))
                             comparisonRow(kind.title, current: current, best: bestScores?[kind] ?? "…")
                         }
                     }
@@ -1821,7 +1990,8 @@ private struct ResultsOverview: View {
 
             if !solves.isEmpty {
                 Section {
-                    ResultsCharts(solves: solves, tracksVisibility: tracksChartVisibility, onViewed: onChartViewed)
+                    ResultsCharts(solves: solves, tracksVisibility: tracksChartVisibility, onViewed: onChartViewed,
+                                  filters: $chartFilters)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
@@ -1853,29 +2023,17 @@ private struct ResultsOverview: View {
         .contentMargins(.leading, contentInsets?.formLeadingMargin, for: .scrollContent)
         .contentMargins(.trailing, contentInsets?.formTrailingMargin, for: .scrollContent)
         .listSectionSpacing(12)
-        .task(id: ReadinessInput(times: times, isVisible: isVisible)) {
+        .task(id: ReadinessInput(times: summary.times, isVisible: isVisible)) {
             guard isVisible, !Task.isCancelled else { return }
             let start = AppTelemetry.performanceStart()
-            if bestAverages?.times == times {
+            if bestAverages?.times == summary.times {
                 onReady(start)
                 return
             }
-            var scores: [SolveAverage: String] = [:]
-            for kind in availableKinds {
-                let extrema = await kind.rollingExtremes(times, includesDNF: false)
-                guard !Task.isCancelled else { return }
-                scores[kind] = extrema.best.map { start in
-                    averageText(kind, window: solves[start..<(start + kind.count)])
-                } ?? "DNF"
-            }
-            guard !Task.isCancelled else { return }
-            bestAverages = (times, scores)
+            guard let scores = try? await summary.bestScores(solves: solves), !Task.isCancelled else { return }
+            bestAverages = (summary.times, scores)
             onReady(start)
         }
-    }
-
-    private func averageText(_ kind: SolveAverage, window: ArraySlice<Solve>) -> String {
-        kind.summarize(window).mean.map(TimerModel.format) ?? "DNF"
     }
 
     private func metric(_ title: String, value: String, color: Color = .primary) -> some View {
@@ -1965,6 +2123,7 @@ private struct SolveDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @State private var confirmsDelete = false
+    @State private var sharesSolve = false
     @State private var svg: String?
     @State private var diagramError: String?
     private var language: AppLanguage { locale.appLanguage }
@@ -2021,7 +2180,15 @@ private struct SolveDetailsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    sharesSolve = true
+                } label: {
+                    Image(uiImage: NavigationIcons.solveDetailShare)
+                }
+                .disabled(solve == nil)
+                .accessibilityLabel(language.text("分享成绩", "Share result"))
+                .accessibilityIdentifier("solve-detail.share")
                 Button {
                     confirmsDelete = true
                 } label: {
@@ -2030,6 +2197,11 @@ private struct SolveDetailsView: View {
                 }
                 .disabled(model.started != nil || solve == nil)
                 .accessibilityLabel(language.text("删除这条成绩", "Delete this solve"))
+            }
+        }
+        .sheet(isPresented: $sharesSolve) {
+            if let solve {
+                SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
             }
         }
         .alert(language.text("确定删除这条成绩吗？", "Delete this solve?"), isPresented: $confirmsDelete) {

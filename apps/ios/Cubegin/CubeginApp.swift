@@ -8,10 +8,15 @@ struct CubeginApp: App {
     @AppStorage(AppLanguage.preferenceKey) private var languageOverride = AppLanguage.systemPreference
     @AppStorage(AppTheme.preferenceKey) private var theme = AppTheme.system
     @State private var hasFinishedLaunch = false
+#if DEBUG && targetEnvironment(simulator)
+    @State private var previewsScoreShare = ProcessInfo.processInfo.arguments.contains("-cubegin-preview-score-share")
+        || ProcessInfo.processInfo.arguments.contains("-cubegin-preview-score-share-longest")
+        || ProcessInfo.processInfo.arguments.contains("-cubegin-preview-score-share-megaminx")
+#endif
 
     var body: some Scene {
         WindowGroup {
-            LaunchRootView(hasFinishedLaunch: $hasFinishedLaunch)
+            rootView
                 .environment(\.locale, AppLanguage.resolve(languageOverride).locale)
                 .dynamicTypeSize(.large)
                 .preferredColorScheme(theme.colorScheme)
@@ -34,11 +39,57 @@ struct CubeginApp: App {
                 }
         }
     }
+
+    private var rootView: some View {
+        LaunchRootView(hasFinishedLaunch: $hasFinishedLaunch)
+#if DEBUG && targetEnvironment(simulator)
+            .sheet(isPresented: $previewsScoreShare) {
+                let solve = sharePreviewSolve
+                SolveShareView(solve: solve, isPersonalBest: true, showsScramble: !solve.scramble.isEmpty)
+            }
+#endif
+    }
+
+#if DEBUG && targetEnvironment(simulator)
+    private var sharePreviewSolve: Solve {
+        if ProcessInfo.processInfo.arguments.contains("-cubegin-preview-score-share-megaminx") {
+            return Solve(seconds: 78.764, event: "minx", scramble: """
+                R++ D++ R-- D-- R-- D++ R++ D-- R-- D-- U'
+                R-- D-- R++ D++ R-- D++ R-- D-- R-- D++ U
+                R-- D-- R-- D++ R++ D++ R-- D++ R++ D++ U
+                R++ D++ R-- D++ R++ D++ R-- D++ R++ D++ U
+                R++ D-- R-- D++ R++ D++ R++ D-- R-- D-- U'
+                R++ D++ R++ D-- R-- D-- R++ D-- R-- D-- U'
+                R++ D++ R-- D++ R++ D++ R++ D-- R++ D-- U'
+                """)
+        }
+        if ProcessInfo.processInfo.arguments.contains("-cubegin-preview-score-share-longest") {
+            let language = AppLanguage.resolve(languageOverride)
+            let font = AppTypography.preferredFont(for: .subheadline)
+            let longest = (ScrambleCatalog.standard + ScrambleCatalog.training).max { lhs, rhs in
+                let lhsTitle = ScrambleCatalog.title(lhs.id, in: language)
+                let rhsTitle = ScrambleCatalog.title(rhs.id, in: language)
+                return lhsTitle.size(withAttributes: [.font: font]).width < rhsTitle.size(withAttributes: [.font: font]).width
+            }
+            return Solve(seconds: 8.764, event: longest?.id ?? "333", scramble: "")
+        }
+        return Solve(seconds: 8.764, event: "333",
+                     scramble: "D2 L2 R2 F D2 U2 F2 R2 B' L2 U B' D' R' U2 L U2 B F2 D2 R2")
+    }
+#endif
 }
 
 enum AppTypography {
     static func preferredFont(for style: UIFont.TextStyle) -> UIFont {
         UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+    }
+
+    static func scrambleFontSize(for algorithm: String, preferredSize: CGFloat, width: CGFloat) -> CGFloat {
+        let font = UIFont.monospacedSystemFont(ofSize: preferredSize, weight: .regular)
+        let widestLine = algorithm.components(separatedBy: .newlines).map { line in
+            (line as NSString).size(withAttributes: [.font: font]).width
+        }.max() ?? 0
+        return widestLine > width - 2 ? preferredSize * max(1, width - 2) / widestLine : preferredSize
     }
 }
 
