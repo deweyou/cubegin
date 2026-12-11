@@ -125,7 +125,11 @@
     },
     "18": {
       "version": "1.1.0",
-      "commit": "1661169e3ff0cdddc877eb7a2cab0366c75fe8d4"
+      "commit": "1661169e3ff0cdddc877eb7a2cab0366c75fe8d4",
+      "archive": "local:CubeginReleaseArchives/ios/1.1.0/18/Cubegin-ios-1.1.0-build-18.xcarchive.zip",
+      "archiveSha256": "99dce007ee469c6062a5abb9ef233923674e1d37b8dde5f2a7b440d0b200d2f3",
+      "ipa": "local:CubeginReleaseArchives/ios/1.1.0/18/Cubegin-ios-1.1.0-build-18.ipa",
+      "ipaSha256": "a6ca1c4a49d4762661eb2d47b6d07f9cef8a20b6a254cb300df5ca835132ee28"
     }
   }
 }
