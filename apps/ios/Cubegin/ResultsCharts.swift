@@ -39,18 +39,31 @@ struct StatisticsCardSection<Card: View>: View {
     }
 }
 
+struct ResultsChartFilters: Equatable, Sendable {
+    enum AttemptRange: Int, CaseIterable, Sendable {
+        case recent5 = 5, recent12 = 12, recent50 = 50, recent100 = 100
+        case recent500 = 500, recent1000 = 1000, recent10000 = 10000, all = 0
+
+        func title(_ language: AppLanguage) -> String {
+            self == .all ? language.text("全部成绩", "All solves") : language.text("最近 \(rawValue) 次", "Last \(rawValue)")
+        }
+    }
+
+    var range = AttemptRange.recent100
+    var hiddenAverages: Set<SolveAverage> = []
+}
+
 struct ResultsCharts: View {
     let solves: [Solve]
     let tracksVisibility: Bool
     let onViewed: (ResultsChartMode) -> Void
+    @Binding var filters: ResultsChartFilters
 
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var mode = ResultsChartMode.trend
     @State private var plotIsVisible = false
-    @State private var range = AttemptRange.recent100
     @State private var selectedDistributionBin: Int?
-    @State private var hiddenAverages: Set<SolveAverage> = []
     @ScaledMetric(relativeTo: .caption) private var minimumChartHeight = 225.0
     @ScaledMetric(relativeTo: .caption2) private var distributionLineHeight = 15.0
     @State private var distributionHeight: CGFloat = 0
@@ -61,14 +74,7 @@ struct ResultsCharts: View {
     @State private var ordered: (source: [Solve], history: OrderedHistory)?
     private var language: AppLanguage { locale.appLanguage }
 
-    private enum AttemptRange: Int, CaseIterable, Sendable {
-        case recent5 = 5, recent12 = 12, recent50 = 50, recent100 = 100
-        case recent500 = 500, recent1000 = 1000, recent10000 = 10000, all = 0
-
-        func title(_ language: AppLanguage) -> String {
-            self == .all ? language.text("全部成绩", "All solves") : language.text("最近 \(rawValue) 次", "Last \(rawValue)")
-        }
-    }
+    private typealias AttemptRange = ResultsChartFilters.AttemptRange
 
     private struct Request: Equatable, Sendable {
         let solves: [Solve]
@@ -88,12 +94,12 @@ struct ResultsCharts: View {
     }
 
     private var visibleAverages: [SolveAverage] {
-        averages.filter { !hiddenAverages.contains($0) }
+        averages.filter { !filters.hiddenAverages.contains($0) }
     }
 
     var body: some View {
         let rangeCounts = ordered?.source == solves ? ordered?.history.rangeCounts : nil
-        let request = Request(solves: solves, mode: mode, range: range,
+        let request = Request(solves: solves, mode: mode, range: filters.range,
                               averages: mode == .trend ? visibleAverages : [],
                               columns: mode == .trend ? plotColumns : 0)
         let viewedMode = visibleMode(for: request)
@@ -187,7 +193,7 @@ struct ResultsCharts: View {
     }
 
     private func filters(rangeCounts: [AttemptRange: Int]?) -> some View {
-        let activeRange = rangeCounts?[range] == nil ? AttemptRange.all : range
+        let activeRange = rangeCounts?[filters.range] == nil ? AttemptRange.all : filters.range
         let averagesTitle = language.text("平均线", "Averages")
         return HStack(spacing: 12) {
             if mode == .distribution && !averages.isEmpty {
@@ -195,7 +201,7 @@ struct ResultsCharts: View {
                 menuLabel(averagesTitle).hidden()
             }
             Menu {
-                Picker(language.text("范围", "Range"), selection: Binding(get: { activeRange }, set: { range = $0 })) {
+                Picker(language.text("范围", "Range"), selection: Binding(get: { activeRange }, set: { filters.range = $0 })) {
                     ForEach(AttemptRange.allCases.filter { $0 == .all || rangeCounts?[$0] != nil }, id: \.self) { item in
                         Text(item.title(language)).tag(item)
                     }
@@ -213,14 +219,14 @@ struct ResultsCharts: View {
                     Button(showsAllAverages
                            ? language.text("全部隐藏", "Hide all")
                            : language.text("全部显示", "Show all")) {
-                        hiddenAverages = showsAllAverages ? Set(averages) : []
+                        filters.hiddenAverages = showsAllAverages ? Set(averages) : []
                     }
                     ForEach(averages, id: \.self) { kind in
                         Toggle(kind.title, isOn: Binding(
-                            get: { !hiddenAverages.contains(kind) },
+                            get: { !filters.hiddenAverages.contains(kind) },
                             set: { isVisible in
-                                if isVisible { hiddenAverages.remove(kind) }
-                                else { hiddenAverages.insert(kind) }
+                                if isVisible { filters.hiddenAverages.remove(kind) }
+                                else { filters.hiddenAverages.insert(kind) }
                             }
                         ))
                     }
@@ -392,6 +398,75 @@ struct ResultsCharts: View {
         case .distribution:
             return .distribution(DistributionData(sorted: sorted, typical: typicalRange(sorted)))
         }
+    }
+
+    @concurrent static func shareCharts(solves: [Solve], filters: ResultsChartFilters) async -> StatisticsShareCharts {
+        let history = await order(solves)
+        let range = history.rangeCounts[filters.range] == nil ? AttemptRange.all : filters.range
+        let count = history.rangeCounts[range] ?? history.solves.count
+        let averages = SolveAverage.allCases.filter { solves.count >= $0.count && !filters.hiddenAverages.contains($0) }
+        let means = await rollingMeans(history.solves, count: count, averages: averages)
+        let times = history.solves.prefix(count).reversed().map(\.resultSeconds)
+        let sorted = times.compactMap { $0 }.sorted()
+        return StatisticsShareCharts(range: range,
+                                     trend: TrendData(times: times, means: averages.compactMap { kind in
+                                         means[kind].map { (kind, Array($0.reversed())) }
+                                     }, total: solves.count, sorted: sorted, columns: 256),
+                                     distribution: DistributionData(sorted: sorted, typical: typicalRange(sorted)))
+    }
+}
+
+struct StatisticsShareCharts: Sendable {
+    let range: ResultsChartFilters.AttemptRange
+    fileprivate let trend: TrendData
+    fileprivate let distribution: DistributionData
+}
+
+struct StatisticsSharePlot: View {
+    let charts: StatisticsShareCharts
+    let mode: ResultsChartMode
+    let language: AppLanguage
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(mode.title(language)).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Text(charts.range.title(language)).font(.caption2).foregroundStyle(.secondary)
+            }
+            switch mode {
+            case .trend:
+                TrendChart(data: charts.trend)
+                    .frame(height: 175)
+            case .distribution:
+                if charts.distribution.bins.isEmpty {
+                    Text(language.text("暂无有效成绩", "No valid times"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
+                        ForEach(charts.distribution.bins) { bin in
+                            GridRow {
+                                Text(bin.label(locale))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                                GeometryReader { geometry in
+                                    Capsule()
+                                        .fill(Color.accentColor.opacity(bin.count == charts.distribution.peak ? 0.8 : 0.36))
+                                        .frame(width: geometry.size.width * CGFloat(bin.count) / CGFloat(charts.distribution.peak))
+                                }
+                                .frame(height: 6)
+                                Text(bin.count.formatted(.number.locale(locale)))
+                                    .gridColumnAlignment(.trailing)
+                            }
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

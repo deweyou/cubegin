@@ -12,6 +12,8 @@ Cubegin is a native SwiftUI speedcubing timer for iOS and iPadOS 26 or later. It
 - **Formula hints** — Tap ✨ on the timer to choose a solution method for the current puzzle. Each event and solve group remembers its last method and the order of alternative solutions. Training hints are available for Easy Cross, Easy XCross and F2L.
 - **Record celebrations** — Celebrate the first valid result and new single, Ao5, and Ao12 personal bests in the current solve group. Tap the celebration button next to the solve controls to replay while the result still qualifies.
 - **Results and statistics** — Organize solves into groups, apply +2 or DNF, and review individual attempts, rolling averages, trend charts and time distributions.
+- **Share results** — Share a single solve or an average from its details. Current personal bests get a medal and confetti. For a timed solve, you can also take a screenshot after stopping and tap **Share this solve**. Single-solve images can include the scramble. Average images for Ao50 and smaller can include the full solve list.
+- **Share statistics** — Share the current project's group overview from Statistics. The image can include the trend and time distribution together or individually.
 - **Settings** — Choose the app language and theme, adjust the timer start delay, and turn timer haptics on or off.
 - **DCTimer import** — Open **Settings → Import → Import from DCTimer**. In the file picker, tap Browse and go back to Locations. Open DCTimer² under On My iPhone or On My iPad, then select `spdcube.sqlite`. Preview the results, select the groups to import, and undo the latest import if needed.
 

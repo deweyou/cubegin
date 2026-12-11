@@ -39,6 +39,8 @@ struct ContentView: View {
     @State private var assistScramble: AssistScramble?
     @State private var timerTouchResumesAt: ContinuousClock.Instant?
     @State private var solveToDelete: Solve?
+    @State private var solveToShare: Solve?
+    @State private var screenshotSharePrompt: (solveID: Solve.ID, receivedAt: ContinuousClock.Instant)?
     @State private var manualContext: ManualSolveContext?
     @State private var showsGenerating = false
     @State private var diagramResult: SVGView.RenderResult?
@@ -76,11 +78,18 @@ struct ContentView: View {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
     }
     private var canUseTimerInput: Bool {
-        isTimerActive && !showsProjectList && assistScramble == nil && solveToDelete == nil && manualContext == nil
+        isTimerActive && !showsProjectList && assistScramble == nil && solveToDelete == nil
+            && manualContext == nil && solveToShare == nil
     }
     private var canUseTimerTouch: Bool {
         canUseTimerInput && (timerTouchResumesAt.map { ContinuousClock.now >= $0 } ?? true)
     }
+    private var shareableTimedSolve: Solve? {
+        guard canUseTimerInput, !showsTimingLayout, !model.isPressing, model.error == nil,
+              let solve = model.lastSolve, model.lastSavedTimedSolveID == solve.id else { return nil }
+        return solve
+    }
+
     private var presentedCelebration: SolveCelebration? {
         canUseTimerInput && !showsTimingLayout && !model.isPressing ? model.lastSolveCelebration : nil
     }
@@ -134,7 +143,7 @@ struct ContentView: View {
         .sensoryFeedback(.impact(weight: .heavy), trigger: model.lastSolveID) { _, solveID in
             solveID != nil && entryMethod == .timer && usesTimerHaptics && isTimerActive
         }
-        .focusable(isTimerActive && assistScramble == nil && manualContext == nil)
+        .focusable(isTimerActive && assistScramble == nil && manualContext == nil && solveToShare == nil)
         .focusEffectDisabled()
         .focused($hasTimerKeyboardFocus)
         .onKeyPress(.space, phases: [.down, .up, .repeat]) { press in
@@ -184,6 +193,23 @@ struct ContentView: View {
                 timerTouchResumesAt = .now.advanced(by: .milliseconds(250))
                 if isTimerActive { hasTimerKeyboardFocus = true }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+            guard let solve = shareableTimedSolve else { return }
+            screenshotSharePrompt = (solve.id, .now)
+        }
+        .onChange(of: shareableTimedSolve?.id) { _, solveID in
+            if screenshotSharePrompt?.solveID != solveID { screenshotSharePrompt = nil }
+        }
+        .task(id: screenshotSharePrompt?.receivedAt) {
+            guard screenshotSharePrompt != nil else { return }
+            do { try await Task.sleep(for: .seconds(5)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            screenshotSharePrompt = nil
+        }
+        .sheet(item: $solveToShare, onDismiss: resumeTimerInput) { solve in
+            SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
         }
         .sheet(item: assistPresentation(for: .sheet), onDismiss: resumeTimerInput) { scramble in
             if UIDevice.current.userInterfaceIdiom == .pad {
@@ -272,6 +298,27 @@ struct ContentView: View {
     private func resumeTimerInput() {
         timerTouchResumesAt = .now.advanced(by: .milliseconds(250))
         if isTimerActive { hasTimerKeyboardFocus = true }
+    }
+
+    private var screenshotShareToast: some View {
+        Group {
+            if let solve = shareableTimedSolve, screenshotSharePrompt?.solveID == solve.id {
+                Button {
+                    screenshotSharePrompt = nil
+                    solveToShare = solve
+                } label: {
+                    Label(language.text("分享这条成绩", "Share this solve"), systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                        .offset(y: -1.5)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .accessibilityIdentifier("timer.screenshot-share")
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenshotSharePrompt?.receivedAt)
     }
 
     private func cancelHint(atLowerDisplay: Bool) -> some View {
@@ -515,7 +562,7 @@ struct ContentView: View {
                 timerPanel
                     .overlay { celebrationConfetti.clipped() }
                     .overlay(alignment: .bottom) {
-                        celebrationToast
+                        timerBottomToast
                             .padding(.bottom, 24)
                     }
             }
@@ -611,7 +658,7 @@ struct ContentView: View {
         }
         .frame(width: frame.width, height: frame.height, alignment: .top)
         .overlay(alignment: .bottom) {
-            celebrationToast
+            timerBottomToast
                 .padding(.bottom, Self.landscapeBottomInset)
                 .frame(width: frame.width - headerLeadingInset - headerTrailingInset)
                 .offset(x: (headerLeadingInset - headerTrailingInset) / 2)
@@ -735,8 +782,8 @@ struct ContentView: View {
         }
         .frame(height: height)
         .overlay(alignment: .bottom) {
-            celebrationToast
-                .padding(.bottom, 24)
+            timerBottomToast
+                .padding(.bottom, screenshotSharePrompt == nil ? 24 : 14)
         }
         .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: maximumWidth)
@@ -1196,13 +1243,7 @@ struct ContentView: View {
             : (preservesMegaminxRows ? standardMegaminxFontSize : scrambleFontSize)
         var fontSize = preferredSize * fontScale
         if alignsMegaminxRows {
-            let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-            let widestLine = algorithm.components(separatedBy: .newlines).map { line in
-                (line as NSString).size(withAttributes: [.font: font]).width
-            }.max() ?? 0
-            if widestLine > width - 2 {
-                fontSize *= max(1, width - 2) / widestLine
-            }
+            fontSize = AppTypography.scrambleFontSize(for: algorithm, preferredSize: fontSize, width: width)
         }
         let minimumSize = min(fontSize, 1)
         let sizes = Array(stride(from: fontSize, to: minimumSize, by: -0.5)) + [minimumSize]
@@ -1325,6 +1366,15 @@ struct ContentView: View {
     }
 
     @ViewBuilder
+    private var timerBottomToast: some View {
+        if screenshotSharePrompt != nil {
+            screenshotShareToast
+        } else {
+            celebrationToast
+        }
+    }
+
+    @ViewBuilder
     private var celebrationToast: some View {
         if let confettiBurst, showsCelebrationToast, isTimerActive, !showsTimingLayout,
            let title = SolveCelebration.toastTitle(for: Set(confettiBurst.record.achievements.map(\.kind)), in: language) {
@@ -1407,11 +1457,17 @@ extension SolveCelebration {
     }
 }
 
-private struct RecordCrownRenderer: TextRenderer {
+struct RecordCrownRenderer: TextRenderer {
     let digits: String?
     let hasTrailingPlus: Bool
 
     var displayPadding: EdgeInsets { EdgeInsets(top: 4, leading: 4, bottom: 0, trailing: 4) }
+
+    static func gold(in colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.78, green: 0.65, blue: 0.42)
+            : Color(red: 0.56, green: 0.40, blue: 0.16)
+    }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout { context.draw(line) }
@@ -1425,16 +1481,14 @@ private struct RecordCrownRenderer: TextRenderer {
         let height = width * 0.54
         let capTop = digit.origin.y - digit.ascent * 0.79
         let position = CGPoint(x: digit.rect.maxX - width * 0.35, y: capTop - height * 0.65)
-        let gold = context.environment.colorScheme == .dark
-            ? Color(red: 0.78, green: 0.65, blue: 0.42)
-            : Color(red: 0.56, green: 0.40, blue: 0.16)
+        let gold = Self.gold(in: context.environment.colorScheme)
 
         // Keep the knockout in its own layer so it can only erase the gold.
         context.drawLayer { layer in
             layer.translateBy(x: position.x, y: position.y)
             layer.rotate(by: .degrees(17))
             layer.translateBy(x: -width / 2, y: -height / 2)
-            layer.fill(crownPath(width: width, height: height), with: .color(gold))
+            layer.fill(Self.crownPath(width: width, height: height), with: .color(gold))
             if let digits {
                 layer.blendMode = .destinationOut
                 layer.draw(Text(digits).font(.system(size: height * 0.60, weight: .heavy, design: .rounded)),
@@ -1443,7 +1497,7 @@ private struct RecordCrownRenderer: TextRenderer {
         }
     }
 
-    private func crownPath(width: CGFloat, height: CGFloat) -> Path {
+    static func crownPath(width: CGFloat, height: CGFloat) -> Path {
         Path { path in
             path.addLines([
                 .zero,
@@ -2449,7 +2503,7 @@ struct CapsuleSegmentButton: View {
     }
 }
 
-private struct AppBackground: View {
+struct AppBackground: View {
     var body: some View {
         LinearGradient(
             colors: [Color.cyan.opacity(0.14), Color(.systemBackground), Color.indigo.opacity(0.12)],

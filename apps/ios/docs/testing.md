@@ -54,6 +54,33 @@ WCA 观察期间，按住或上滑取消时观察读数继续更新。
 
 长成绩用例通过独立的 Debug 测试会话检查计时显示上限、+2 操作和五项 Summary 长成绩，并保留截图。
 
+单次成绩分享从「成绩详情」右上角进入。`testSingleShareRendersWithAndWithoutScramble`
+用同组的当前最快成绩和已被超越的历史纪录核对分享时间、PB 标记和打乱开关，并保留预览截图。
+计时页停表并显示成绩时，系统截图会在页面下方短暂显示「分享这条成绩」，点按才打开分享预览。
+`testScreenshotOffersShareOnlyForStoppedTimerWithSolve` 在模拟器发送截图通知，
+核对提示自动消失、预览打开正确的成绩，以及无成绩、观察中、计时中和成绩页均无提示。
+`testScreenshotDoesNotOfferShareAfterManualEntry`
+检查手动录入后的截图。真机验收时用系统按键确认截图照常保存。
+当前个人最佳的分享图显示居中的奖牌和彩纸。
+平均成绩详情的右上角可以分享。检查平均值、三张概要卡片（最快单次、最慢单次、标准差）和逐条成绩与详情一致，
+以及最快、最慢高亮与详情的 DNF 设置一致。平均成绩导出为一张 PNG。Ao50 及以下默认显示成绩列表，左下角可关闭。
+Ao100 及以上只显示概要。同项目、分组和平均类型的当前最佳平均显示与单次 PB 相同的奖牌和彩纸。
+`testAverageShareMatchesDetailSolves` 核对 Ao5 和 Ao12 的成绩顺序、开关及 PB 标记，并检查已被超越的 Ao5。
+统计页右上角可以分享当前项目和分组。趋势和时间分布沿用图表的范围设置，趋势沿用平均线选择。
+分享图在卡片区域下方、Cubegin 标识上方显示当前分组最新一条成绩的日期和时间。
+`testStatisticsShareShowsBothChartsAndTogglesThemIndependently` 核对概要、底部操作和两张图表的独立开关。
+`testMegaminxShareKeepsBottomControlsVisible` 核对五魔方长图在固定预览区内按比例显示，
+打乱按钮在左，保存和分享按钮在右，三个圆形 Liquid Glass 按钮同一行可见、可点。
+切换打乱后操作栏位置稳定。投影仅用于预览。
+点「保存图片」允许添加照片后，在系统照片里检查保存的 PNG。拒绝授权时，检查设置提示。
+用 `-cubegin-preview-score-share-megaminx` 复查五魔方长图，打乱以原有的七组逐行显示，每组一行，整块居中、各行左对齐。
+检查导出的 PNG 时，核对公式与成绩详情一致，并查看打乱图的格线、色块和留白。
+模拟器 Debug 构建也可加 `-cubegin-preview-score-share` 直接打开单次 PB 样例，便于迭代排版。
+用 `-cubegin-preview-score-share-longest` 搭配 `-app.language zh-Hans` 或 `-app.language en`，
+可以复查各语言里最宽的项目名。项目和单次标签在顶部同一行居中，分享图应保留完整的训练名称。
+PB 奖牌位于项目和成绩之间，彩纸分布在奖牌与成绩的左右两侧。检查浅色与深色外观的文字可读性，并核对彩纸没有盖住正文。
+记录日期和 `HH:mm` 时间在成绩下方同一行居中。
+
 ```sh
 xcodebuild -project Cubegin.xcodeproj -scheme CubeginApp \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \

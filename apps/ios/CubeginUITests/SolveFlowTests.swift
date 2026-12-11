@@ -3,6 +3,205 @@ import SQLite3
 import XCTest
 
 final class SolveFlowTests: XCTestCase {
+#if targetEnvironment(simulator)
+    @MainActor
+    func testScreenshotDoesNotOfferShareAfterManualEntry() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_SCREENSHOT_NOTIFICATION"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "manual"]
+        app.launch()
+
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        XCTAssertTrue(app.buttons["timer.formula-hints"].wait(for: \.isHittable, toEqual: true, timeout: 20))
+        timerTouchTarget(timer).tap()
+        let field = app.textFields["manual-result.time"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("0019800")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["timer.penalty.plusTwo"].waitForExistence(timeout: 5))
+        XCTAssertEqual(timer.value as? String, "19.800")
+
+        app.buttons["test.screenshot-notification"].tap()
+        XCTAssertFalse(app.buttons["timer.screenshot-share"].waitForExistence(timeout: 1))
+    }
+
+    @MainActor
+    func testScreenshotOffersShareOnlyForStoppedTimerWithSolve() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_SCREENSHOT_NOTIFICATION"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "YES", "-timer.startDelayTenths", "20"]
+        app.launch()
+
+        let screenshot = app.buttons["test.screenshot-notification"]
+        let share = app.navigationBars["Share result"]
+        let prompt = app.buttons["timer.screenshot-share"]
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        let center = timerTouchTarget(timer)
+        XCTAssertTrue(app.descendants(matching: .any)["timer.scramble"].waitForExistence(timeout: 20))
+
+        screenshot.tap()
+        XCTAssertFalse(prompt.waitForExistence(timeout: 1))
+
+        center.tap()
+        let inspection = app.descendants(matching: .any)["timer.inspection"]
+        XCTAssertTrue(inspection.waitForExistence(timeout: 5))
+        screenshot.tap()
+        XCTAssertFalse(prompt.waitForExistence(timeout: 1))
+        XCTAssertTrue(inspection.exists)
+
+        timerTouchTarget(inspection).tap()
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        screenshot.tap()
+        XCTAssertFalse(prompt.waitForExistence(timeout: 1))
+        XCTAssertEqual(timer.label, "Stop timer")
+
+        center.tap()
+        XCTAssertTrue(app.buttons["timer.penalty.plusTwo"].waitForExistence(timeout: 5))
+        let stoppedTime = try XCTUnwrap(timer.value as? String)
+        screenshot.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertFalse(share.exists)
+        XCTAssertGreaterThan(prompt.frame.midY, app.frame.midY)
+        if let tabBar = app.tabBars.allElementsBoundByIndex.first, tabBar.frame.midY > app.frame.midY {
+            XCTAssertLessThan(prompt.frame.maxY, tabBar.frame.minY)
+            XCTAssertLessThan(tabBar.frame.minY - prompt.frame.maxY, 24)
+        }
+        captureScreen("Screenshot offers to share without covering the timer")
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 7))
+        XCTAssertFalse(share.exists)
+
+        screenshot.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        prompt.tap()
+        let preview = app.images["solve-share.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        XCTAssertEqual(preview.label, stoppedTime)
+        XCTAssertTrue((preview.value as? String)?.contains("Personal Best") == true)
+        captureScreen("Stopped timer screenshot opens the matching solve")
+
+        share.buttons["Close"].tap()
+        app.tabBars.buttons["Results"].tap()
+        XCTAssertTrue(app.buttons["solve-row-1"].waitForExistence(timeout: 10))
+        screenshot.tap()
+        XCTAssertFalse(prompt.waitForExistence(timeout: 1))
+    }
+#endif
+
+    @MainActor
+    func testMegaminxShareKeepsBottomControlsVisible() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "minx",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2"]
+        app.launch()
+
+        let timer = app.descendants(matching: .any)["timer.readout"]
+        XCTAssertTrue(app.descendants(matching: .any)["timer.scramble"].waitForExistence(timeout: 20))
+        let center = timerTouchTarget(timer)
+        center.press(forDuration: 0.45)
+        XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+        center.tap()
+        app.tabBars.buttons["Results"].tap()
+        let solve = app.buttons["solve-row-1"]
+        XCTAssertTrue(solve.waitForExistence(timeout: 10))
+        solve.tap()
+        app.buttons["solve-detail.share"].tap()
+
+        let export = app.buttons["solve-share.export"]
+        let save = app.buttons["solve-share.save"]
+        let preview = app.images["solve-share.preview"]
+        let scramble = app.buttons["solve-share.scramble"]
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        let controlsY = export.frame.midY
+        let compactPreview = preview.frame
+        XCTAssertTrue((preview.value as? String)?.contains("Megaminx") == true)
+        XCTAssertEqual(scramble.value as? String, "Off")
+        scramble.tap()
+        XCTAssertEqual(scramble.value as? String, "On")
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(save.isEnabled)
+        XCTAssertTrue(scramble.isHittable)
+        XCTAssertTrue(save.isHittable)
+        XCTAssertTrue(export.isHittable)
+        XCTAssertTrue(app.frame.contains(save.frame))
+        XCTAssertTrue(app.frame.contains(export.frame))
+        XCTAssertEqual(scramble.label, "Show scramble")
+        XCTAssertEqual(save.label, "Save image")
+        XCTAssertEqual(export.label, "Share image")
+        XCTAssertEqual(scramble.frame.midY, export.frame.midY, accuracy: 1)
+        XCTAssertEqual(save.frame.midY, export.frame.midY, accuracy: 1)
+        XCTAssertLessThan(scramble.frame.maxX, app.frame.midX)
+        XCTAssertGreaterThan(save.frame.minX, app.frame.midX)
+        XCTAssertLessThan(save.frame.maxX, export.frame.minX)
+        XCTAssertGreaterThanOrEqual(save.frame.width, 44)
+        XCTAssertEqual(save.frame.width, export.frame.width, accuracy: 1)
+        XCTAssertEqual(scramble.frame.width, export.frame.width, accuracy: 1)
+        XCTAssertEqual(export.frame.midY, controlsY, accuracy: 1)
+        XCTAssertLessThan(preview.frame.width / preview.frame.height, compactPreview.width / compactPreview.height)
+        XCTAssertLessThan(preview.frame.maxY, scramble.frame.minY)
+        captureScreen("Megaminx share with all controls in view")
+    }
+
+    @MainActor
+    func testSingleShareRendersWithAndWithoutScramble() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+
+        let results = app.tabBars.buttons["Results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        let olderRecord = app.buttons["solve-row-11"]
+        XCTAssertTrue(olderRecord.waitForExistence(timeout: 10))
+        olderRecord.tap()
+        app.buttons["solve-detail.share"].tap()
+
+        let export = app.buttons["solve-share.export"]
+        let preview = app.images["solve-share.preview"]
+        let scramble = app.buttons["solve-share.scramble"]
+        let celebration = app.buttons["solve-share.celebration"]
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(preview.label, "19.520")
+        let description = try XCTUnwrap(preview.value as? String)
+        XCTAssertTrue(description.contains("2001"))
+        XCTAssertNotNil(description.range(of: #"\b(?:[01][0-9]|2[0-3]):[0-5][0-9]\b"#, options: .regularExpression))
+        XCTAssertNil(description.range(of: #"\b(?:AM|PM)\b"#, options: .regularExpression))
+        XCTAssertFalse(description.contains("Personal Best"))
+        XCTAssertEqual(scramble.value as? String, "Off")
+        captureScreen("Older single without a PB badge")
+
+        app.buttons["Close"].tap()
+        app.navigationBars["Solve details"].buttons.firstMatch.tap()
+        app.buttons["solve-row-12"].tap()
+        app.buttons["solve-detail.share"].tap()
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(preview.label, "18.990")
+        XCTAssertTrue((preview.value as? String)?.contains("Personal Best") == true)
+        XCTAssertFalse(celebration.exists)
+        captureScreen("Current PB without scramble")
+
+        scramble.tap()
+        XCTAssertEqual(scramble.value as? String, "On")
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(try XCTUnwrap(preview.value as? String).contains("Personal Best"))
+        captureScreen("Share single with scramble")
+    }
+
     @MainActor
     func testFirstTabLoadingRevealsContentAndSubsequentVisitsReuseIt() {
         continueAfterFailure = false
@@ -1104,6 +1303,126 @@ final class SolveFlowTests: XCTestCase {
         app.buttons["event.choice.333"].tap()
         XCTAssertTrue(app.buttons["solve-row-13"].waitForExistence(timeout: 5))
         XCTAssertTrue(single.isSelected)
+    }
+
+    @MainActor
+    func testAverageShareMatchesDetailSolves() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+
+        let results = app.tabBars.buttons["Results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        for (kind, count) in [("ao5", 5), ("ao12", 12)] {
+            let averageType = app.buttons["results.average-type.\(kind)"]
+            XCTAssertTrue(averageType.waitForExistence(timeout: 5))
+            averageType.tap()
+            let average = app.buttons["average-row-0"]
+            XCTAssertTrue(average.waitForExistence(timeout: 5))
+            average.tap()
+            let share = app.buttons["average-detail.share"]
+            XCTAssertTrue(share.waitForExistence(timeout: 5))
+            let expected = (0..<count).map { app.buttons["average-solve-\($0)"].label }
+            if kind == "ao5" { captureScreen("Average details share button") }
+            share.tap()
+
+            let preview = app.images["solve-share.preview"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 10))
+            let expectedPreview = ([kind] + expected + ["Personal Best"]).joined(separator: ", ")
+            XCTAssertEqual(preview.value as? String, expectedPreview)
+            XCTAssertFalse(app.buttons["solve-share.scramble"].exists)
+            let export = app.buttons["solve-share.export"]
+            XCTAssertTrue(export.isEnabled)
+            XCTAssertTrue(app.buttons["solve-share.save"].isEnabled)
+            captureScreen("\(kind) share with the same solves as details")
+
+            let solveList = app.buttons["solve-share.solve-list"]
+            XCTAssertEqual(solveList.value as? String, "On")
+            solveList.tap()
+            XCTAssertEqual(solveList.value as? String, "Off")
+            XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            XCTAssertEqual(preview.value as? String, "\(kind), Personal Best")
+            captureScreen("\(kind) share without the solve list")
+            solveList.tap()
+            XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            XCTAssertEqual(preview.value as? String, expectedPreview)
+            app.navigationBars["Share result"].buttons["Close"].tap()
+            app.navigationBars[kind].buttons.firstMatch.tap()
+        }
+
+        app.buttons["results.average-type.ao5"].tap()
+        let olderAverage = app.buttons["average-row-1"]
+        XCTAssertTrue(olderAverage.waitForExistence(timeout: 5))
+        olderAverage.tap()
+        let share = app.buttons["average-detail.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        let expected = (0..<5).map { app.buttons["average-solve-\($0)"].label }
+        share.tap()
+        let preview = app.images["solve-share.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        XCTAssertEqual(preview.value as? String, (["ao5"] + expected).joined(separator: ", "))
+    }
+
+    @MainActor
+    func testStatisticsShareShowsBothChartsAndTogglesThemIndependently() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_CELEBRATION_HISTORY"] = "1"
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+
+        let results = app.tabBars.buttons["Results"]
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        let picker = app.buttons["results.view"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        app.buttons["Statistics"].tap()
+
+        let share = app.buttons["statistics.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        captureScreen("Statistics share button")
+        share.tap()
+        let preview = app.images["solve-share.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        let trend = app.buttons["statistics-share.trend"]
+        let distribution = app.buttons["statistics-share.distribution"]
+        let export = app.buttons["solve-share.export"]
+        let save = app.buttons["solve-share.save"]
+        XCTAssertTrue(export.isEnabled && save.isEnabled)
+        XCTAssertTrue(trend.isHittable && distribution.isHittable && export.isHittable && save.isHittable)
+        XCTAssertTrue((preview.value as? String)?.contains("12 / 12") == true)
+        let latestYear = Calendar.current.component(.year, from: Date(timeIntervalSinceReferenceDate: 11))
+        XCTAssertTrue((preview.value as? String)?.contains(String(latestYear)) == true)
+        XCTAssertEqual(trend.value as? String, "On")
+        XCTAssertEqual(distribution.value as? String, "On")
+        captureScreen("Statistics share with both charts")
+
+        distribution.tap()
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(trend.value as? String, "On")
+        XCTAssertEqual(distribution.value as? String, "Off")
+        XCTAssertTrue((preview.value as? String)?.hasSuffix(", Trend") == true)
+        captureScreen("Statistics share with trend only")
+
+        trend.tap()
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertFalse((preview.value as? String)?.contains(", Trend") == true)
+        XCTAssertTrue((preview.value as? String)?.contains(String(latestYear)) == true)
+        captureScreen("Statistics share without charts")
+
+        distribution.tap()
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(trend.value as? String, "Off")
+        XCTAssertTrue((preview.value as? String)?.hasSuffix(", Time distribution") == true)
+        captureScreen("Statistics share with time distribution only")
     }
 
     @MainActor
