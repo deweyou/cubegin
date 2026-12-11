@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Name | Cubegin |
-| Subtitle | Speedcubing Timer |
+| Subtitle | A clean, simple cube timer |
 | Keywords | `speedcubing,cube,timer,scramble,puzzle,WCA,practice,solves,statistics` |
 | Support URL | [https://cubegin.deweyou.me/en/feedback/](https://cubegin.deweyou.me/en/feedback/) |
 | Marketing URL | [https://cubegin.deweyou.me/en/](https://cubegin.deweyou.me/en/) |

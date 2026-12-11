@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | Cubegin |
-| 副标题 | 魔方计时器 |
+| 副标题 | 一款干净简洁的魔方计时器 |
 | 关键词 | `魔方,速拧,计时器,打乱,三阶,训练,成绩,WCA,统计` |
 | 技术支持网址 | [https://cubegin.deweyou.me/feedback/](https://cubegin.deweyou.me/feedback/) |
 | 营销网址 | [https://cubegin.deweyou.me/](https://cubegin.deweyou.me/) |
