@@ -8,7 +8,7 @@
 | 技术支持网址 | [https://cubegin.deweyou.me/feedback/](https://cubegin.deweyou.me/feedback/) |
 | 营销网址 | [https://cubegin.deweyou.me/](https://cubegin.deweyou.me/) |
 | 隐私政策网址 | [https://cubegin.deweyou.me/privacy/](https://cubegin.deweyou.me/privacy/) |
-| 推广文本 | 留空 |
+| 推广文本 | 今天拧得怎么样？看看平均用时和近期趋势，了解自己的练习进度。 |
 
 ## 描述
 
