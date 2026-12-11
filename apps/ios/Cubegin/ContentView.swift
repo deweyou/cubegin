@@ -1760,7 +1760,10 @@ private struct TimerTouchSurface: UIViewRepresentable {
             if movement == .swipe {
                 let translation = CGSize(width: point.x - initialPoint.x, height: point.y - initialPoint.y)
                 if let direction = TimerSwipeDirection(translation: translation) {
+                    if zone == .timer { callbacks?.onCancel() }
                     callbacks?.onSwipe(direction)
+                } else if zone == .timer {
+                    callbacks?.onUp()
                 }
             } else {
                 callbacks?.onUp()
@@ -1778,9 +1781,9 @@ private struct TimerTouchSurface: UIViewRepresentable {
                     movement = .cancelZone
                     updateCancelZone(at: point, callbacks: callbacks)
                 } else if canSwipe, !callbacks.hasSettledPress, abs(dx) > abs(dy) {
-                    // Abandon the press at its movement limit. A swipe still needs to travel far enough.
+                    // Keep the timer press until the release confirms a swipe.
                     movement = .swipe
-                    if zone != .scramble { callbacks.onCancel() }
+                    if zone == .controls { callbacks.onCancel() }
                     if zone != .timer, state == .possible { state = .began }
                 } else if !callbacks.isReady {
                     state = .failed
