@@ -1,5 +1,7 @@
 # Cubegin iOS 商店填写记录
 
+2026-12-12 在 App Store Connect 确认 Cubegin 1.1.0（build 18）已正式分发。发布源码见 Git tag `ios/v1.1.0`，归档和校验和见 [build 18 的构建记录](../builds.json)。本版更新了中英文副标题、推广文本和版本更新说明，复用了已上传的截图。
+
 Cubegin 1.0.0（build 16）于 2026-12-02 在 App Store 正式分发，已从 App Store Connect 和美国商店页核对。发布源码见 Git tag `ios/v1.0.0`，归档位置和校验和见 [build 16 的构建记录](../builds.json)。商店填写值按下面的范围复用，审核和发行状态以后台为准。
 
 | 字段 | 已保存的值或位置 |
