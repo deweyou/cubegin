@@ -15,7 +15,7 @@ Cubegin is a native SwiftUI speedcubing timer for iOS and iPadOS 26 or later. It
 - **Share results** — Share a single solve or an average from its details. Current personal bests get a medal and confetti. For a timed solve, you can also take a screenshot after stopping and tap **Share this solve**. Single-solve images can include the scramble. Average images for Ao50 and smaller can include the full solve list.
 - **Share statistics** — Share the current project's group overview from Statistics. The image can include the trend and time distribution together or individually.
 - **Settings** — Choose the app language and theme, adjust the timer start delay, and turn timer haptics on or off.
-- **DCTimer import** — Open **Settings → Import → Import from DCTimer**. In the file picker, tap Browse and go back to Locations. Open DCTimer² under On My iPhone or On My iPad, then select `spdcube.sqlite`. Preview the results, select the groups to import, and undo the latest import if needed.
+- **DCTimer import** — Open **Settings → Import → Import from DCTimer**. In the file picker, tap Browse and go back to Locations. Open DCTimer² under On My iPhone or On My iPad, then select `spdcube.sqlite`. Groups with new results are selected by default. Tap an event to change it under Standard or Training. Tap Groups to choose a destination. If you tap Import first, the Groups row is highlighted. Choose a destination there, then tap Import again to confirm. Previously imported results stay unchanged. You can undo the latest import and import the same results again, even with iCloud sync enabled.
 
 In **Settings → About**, read the [changelog](CHANGELOG.md) offline or check for App Store updates.
 

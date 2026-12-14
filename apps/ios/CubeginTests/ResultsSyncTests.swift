@@ -334,6 +334,21 @@ struct ResultsSyncTests {
         #expect(restored.first?.isDefault == true)
     }
 
+    @Test func backupNameOutranksPersistedPlaceholderButNotAnExplicitName() {
+        var replica = ResultsSyncReplica(state: .init(replicaID: UUID()))
+        let group = SolveGroup(id: "dctimer:333:1:Practice", event: "333", name: "iCloud", isDefault: false)
+        replica.importGroups([group])
+        #expect(replica.state.isInferredGroup(group))
+        var restored = group
+        restored.name = "Practice"
+        replica.recordGroupChanges(from: [group], to: [restored], importing: true)
+        let key = SyncedMetadata.group(event: group.event, id: group.id, name: restored.name).id
+        #expect(replica.state.records[key]?.revision == 0)
+        #expect(replica.mergeGroups([group]).groups.first?.name == restored.name)
+        replica.recordGroupChanges(from: [restored], to: [group])
+        #expect(!replica.state.isInferredGroup(group))
+    }
+
     @Test func migratesOriginalGroupsAheadOfLegacyPlaceholders() async throws {
         let server = SyntheticSyncServer()
         let initial = SolveGroup(id: SolveGroup.initialID(for: "333"), event: "333", name: "", isDefault: true)
@@ -384,6 +399,147 @@ struct ResultsSyncTests {
         #expect(iphone.solves == ipad.solves)
         #expect(Set(iphone.solves.map(\.id)) == Set([a.id, b.id, c.id]))
         #expect(try await server.fetch().count == 3)
+    }
+
+    @MainActor
+    @Test func finishesGroupBatchesBeforeUploadingSolvesEvenAfterPartialFailure() async throws {
+        let server = SyntheticSyncServer()
+        var replica = ResultsSyncReplica(state: .init(replicaID: UUID()))
+        let ids = (0..<100).map { "group-\($0)" }
+        for id in ids { replica.recordMetadata(.group(event: "333", id: id, name: id)) }
+        replica.recordMetadata(.groupOrder(event: "333", ids: ids))
+        replica.recordMetadata(.defaultGroup(event: "333", id: ids[0]))
+        try replica.importSolves([Solve(seconds: 12, event: "333", scramble: "R U", groupID: ids[0])])
+
+        await server.interruptAfterWrites(101)
+        await #expect(throws: SyntheticSyncServer.Failure.interrupted) {
+            try await replica.sync(with: server)
+        }
+        #expect(await server.batchSizes == [100, 2])
+        #expect(try await server.fetch().allSatisfy { $0.metadata != nil })
+
+        await server.interruptAfterWrites(nil)
+        var processed: [Int] = []
+        try await replica.sync(with: server) { count, _ in processed.append(count) }
+        #expect(processed == [0, 1, 2])
+        #expect(await server.batchSizes == [100, 2, 1, 1])
+        #expect(try await server.fetch().count == 103)
+    }
+
+    @MainActor
+    @Test(arguments: [nil, "Custom", "iCloud"] as [String?])
+    func restoresOnlyInferredDCTimerGroupNamesOnReimport(rename: String?) async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "results-sync-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let entries = ["R U", "R F"].map {
+            DCTimerBackup.Entry(id: UUID(), milliseconds: 11000, penalty: nil, scramble: $0, date: Date())
+        }
+        let source = DCTimerBackup.Session(id: 1, name: "Practice", entries: entries, scrambleType: 32)
+        let plan = try DCTimerImportPlan(backup: .init(sessions: [source]), validate: Engine.acceptsImportedScramble)
+        let phone = TimerModel(storage: directory.appending(path: "phone.sqlite"),
+                               defaults: defaults, cloudTransport: SyntheticSyncServer())
+        #expect(try phone.importDCTimer(plan, destination: .originalSessions, language: .english) == 2)
+        let solve = try #require(phone.solves.first)
+        let group = try #require(phone.groups.first { $0.id == solve.groupID })
+        #expect(group.name == "Practice")
+
+        let server = SyntheticSyncServer()
+        var replica = ResultsSyncReplica(state: .init(replicaID: UUID()))
+        try replica.importSolves([solve])
+        try await replica.sync(with: server)
+        let tablet = TimerModel(storage: directory.appending(path: "tablet.sqlite"), defaults: defaults, cloudTransport: server)
+        tablet.requestCloudSync()
+        try await waitForSync(tablet) { if case .synced = $0 { true } else { false } }
+        tablet.setCloudSyncEnabled(false)
+        #expect(tablet.groups.first { $0.id == group.id }?.name == SolveGroup.cloudPlaceholderName)
+        if let rename {
+            #expect(tablet.saveGroup(id: group.id, name: "Local", isDefault: false))
+            #expect(tablet.saveGroup(id: group.id, name: rename, isDefault: false))
+        }
+        #expect(try tablet.importDCTimer(plan, destination: .originalSessions, language: .english) == 1)
+        #expect(tablet.groups.first { $0.id == group.id }?.name == (rename ?? "Practice"))
+
+        replica.recordMetadata(.group(event: group.event, id: group.id, name: "Remote"))
+        try await replica.sync(with: server)
+        tablet.setCloudSyncEnabled(true)
+        try await waitForSync(tablet) { if case .synced = $0 { true } else { false } }
+        #expect(tablet.groups.first { $0.id == group.id }?.name == (rename ?? "Remote"))
+    }
+
+    @MainActor
+    @Test(arguments: [true, false])
+    func undoAllowsReimportAfterRestartWithoutRestoringManualDeletes(syncEnabled: Bool) async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "results-sync-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storage = directory.appending(path: "solves.sqlite")
+        let server = SyntheticSyncServer()
+        let model = TimerModel(storage: storage, defaults: defaults, cloudTransport: server)
+        let entries = ["R U B L R u b", "B L R U L r"].map {
+            DCTimerBackup.Entry(id: UUID(), milliseconds: 11000, penalty: nil, scramble: $0, date: Date())
+        }
+        let source = DCTimerBackup.Session(id: 1, name: "py", entries: entries, scrambleType: 32)
+        var plan = try DCTimerImportPlan(backup: .init(sessions: [source]), validate: Engine.acceptsImportedScramble)
+        #expect(try model.importDCTimer(plan, destination: .originalSessions, language: .english) == 2)
+        try await waitForSync(model) { if case .synced = $0 { true } else { false } }
+        if !syncEnabled { model.setCloudSyncEnabled(false) }
+        #expect(model.deleteSolve(entries[0].id))
+        #expect(model.undoLastImport() == 1)
+        if syncEnabled {
+            try await waitForSync(model) { if case .synced = $0 { true } else { false } }
+        }
+
+        let reopened = TimerModel(storage: storage, defaults: defaults, cloudTransport: server)
+        #expect(reopened.blockedDCTimerIDs == [entries[0].id])
+        try plan.sessions[0].select("pyram", validate: Engine.acceptsImportedScramble)
+        #expect(try reopened.importDCTimer(plan, destination: .defaultGroups, language: .english) == 1)
+        #expect(try reopened.importDCTimer(plan, destination: .originalSessions, language: .english) == 0)
+        if !syncEnabled { reopened.setCloudSyncEnabled(true) }
+        try await waitForSync(reopened) { if case .synced = $0 { true } else { false } }
+        #expect(reopened.solves.map(\.id) == [entries[1].id])
+        #expect(reopened.solves.first?.event == "pyram")
+        #expect(reopened.solves.first?.groupID == SolveGroup.initialID(for: "pyram"))
+        #expect(try await server.fetch().compactMap(\.solve) == reopened.solves)
+        #expect(reopened.undoLastImport() == 1)
+        #expect(try reopened.importDCTimer(plan, destination: .originalSessions, language: .english) == 1)
+        try await waitForSync(reopened) { if case .synced = $0 { true } else { false } }
+        #expect(reopened.solves.count == 1)
+    }
+
+    @Test func reimportBeatsSyncedUndoAndStaleEditsButNotPermanentDeletion() async throws {
+        let server = SyntheticSyncServer()
+        let solve = Solve(seconds: 10, event: "333", scramble: "R U")
+        var phone = ResultsSyncReplica(state: .init(replicaID: UUID()))
+        var tablet = ResultsSyncReplica(state: .init(replicaID: UUID()))
+        try phone.importSolves([solve])
+        try await phone.sync(with: server)
+        try await tablet.sync(with: server)
+        var stale = tablet
+        try phone.recordLocalChanges(from: [solve], to: [], change: .undoImport)
+        try await phone.sync(with: server)
+        try await tablet.sync(with: server)
+        #expect(tablet.solves.isEmpty)
+        try tablet.recordLocalChanges(from: [], to: [solve], change: .importDCTimer)
+        var edited = solve
+        edited.penalty = .plusTwo
+        try tablet.edit(edited)
+        try await tablet.sync(with: server)
+        for _ in 0..<5 { try stale.edit(solve) }
+        try await stale.sync(with: server)
+        try await phone.sync(with: server)
+        #expect(stale.solves == [edited])
+        #expect(phone.solves == [edited])
+        try phone.delete(solve.id)
+        try await phone.sync(with: server)
+        try await tablet.sync(with: server)
+        try tablet.recordLocalChanges(from: [], to: [solve], change: .importDCTimer)
+        #expect(tablet.solves.isEmpty)
     }
 
     @Test func sameDCTimerBackupImportedOnBothDevicesProducesOneResult() async throws {

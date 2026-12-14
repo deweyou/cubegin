@@ -1345,6 +1345,70 @@ struct TimerModelTests {
         }
     }
 
+    @Test func changesDCTimerEventFromRawEntriesAndCachesOnlyCompletedScans() async throws {
+        try await withFixture { fixture in
+            let backup = try dctimerImportFixture(in: fixture.directory)
+            var plan = try DCTimerImportPlan(backup: backup, validate: Engine.acceptsImportedScramble)
+            let index = try #require(plan.sessions.firstIndex { $0.id == 1 })
+            let original = plan.sessions[index].solves
+            try plan.sessions[index].select("333", validate: Engine.acceptsImportedScramble)
+            #expect(plan.sessions[index].solves.map(\.scramble) == ["R U"])
+            #expect(plan.sessions[index].converted == 0)
+            try plan.sessions[index].select("clock") { _, _ in throw CancellationError() }
+            #expect(plan.sessions[index].solves == original)
+            #expect(plan.sessions[index].converted == 1)
+            var unknown = try #require(plan.sessions.first { $0.id == 3 })
+            #expect(throws: DCTimerImportPlan.ValidationFailure.self) {
+                try unknown.select("pyram") { _, _ in throw CocoaError(.fileReadUnknown) }
+            }
+            #expect(unknown.event == nil)
+            try unknown.select("pyram", validate: Engine.acceptsImportedScramble)
+            #expect(unknown.solves.first?.event == "pyram")
+        }
+    }
+
+    @Test func importsDCTimerTrainingWithItsFullEventID() async throws {
+        try await withFixture { fixture in
+            let backup = try dctimerImportFixture(in: fixture.directory)
+            var plan = try DCTimerImportPlan(backup: backup, validate: Engine.acceptsImportedScramble)
+            let index = try #require(plan.sessions.firstIndex { $0.id == 0 })
+            try plan.sessions[index].select("333.pll", validate: Engine.acceptsImportedScramble)
+            let model = fixture.model()
+            let current = model.event
+            #expect(try model.importDCTimer(plan, destination: .defaultGroups, language: .english, excluding: [1]) == 1)
+            #expect(model.event == current)
+            let reopened = fixture.model()
+            let solve = try #require(reopened.solves.first)
+            #expect(solve.event == "333.pll")
+            #expect(reopened.groups.contains { $0.id == solve.groupID && $0.event == "333.pll" && $0.isDefault })
+        }
+    }
+
+    @Test func correctsDCTimerPyraminxWithoutReimportingExistingResults() async throws {
+        try await withFixture { fixture in
+            let entries = ["R U B L R u b", "B L R U L r", "F2 D"].map {
+                DCTimerBackup.Entry(id: UUID(), milliseconds: 11000, penalty: nil, scramble: $0, date: Date())
+            }
+            let source = DCTimerBackup.Session(id: 1, name: "py", entries: entries, scrambleType: 32)
+            var plan = try DCTimerImportPlan(backup: .init(sessions: [source]), validate: Engine.acceptsImportedScramble)
+            #expect(plan.sessions[0].solves.count == 3)
+            let existing = try #require(plan.sessions[0].solves.first)
+            try JSONEncoder().encode([existing]).write(to: fixture.legacyStorage)
+            try plan.sessions[0].select("clock", validate: Engine.acceptsImportedScramble)
+            #expect(plan.sessions[0].solves.isEmpty)
+            try plan.sessions[0].select("pyram", validate: Engine.acceptsImportedScramble)
+            #expect(plan.sessions[0].skipped == 1)
+            let model = fixture.model()
+            #expect(try model.importDCTimer(plan, destination: .originalSessions, language: .english) == 1)
+            let reopened = fixture.model()
+            #expect(reopened.solves.count == 2)
+            #expect(reopened.solves.contains(existing))
+            let added = try #require(reopened.solves.first { $0.id == entries[1].id })
+            #expect(added.event == "pyram")
+            #expect(reopened.groups.contains { $0.id == added.groupID && $0.event == "pyram" && $0.name == "py" })
+        }
+    }
+
     @Test func classifiesDCTimerBackupsWithNoCompatibleResults() async throws {
         try await withFixture { fixture in
             let backup = try dctimerImportFixture(in: fixture.directory)
