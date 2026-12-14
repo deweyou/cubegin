@@ -33,6 +33,11 @@ struct SyncRecord: Codable, Equatable, Sendable {
     let replicaID: UUID
     let solve: Solve?
     var metadata: SyncedMetadata?
+    // An undo closes the current generation. Only an explicit reimport starts the next one.
+    // A tombstone without a generation is a permanent deletion, including legacy records.
+    var importGeneration: Int?
+
+    var isPermanentSolveDeletion: Bool { solve == nil && metadata == nil && importGeneration == nil }
 
     private var isDeletion: Bool { metadata?.isGroupDeletion ?? (solve == nil) }
 
@@ -45,6 +50,10 @@ struct SyncRecord: Codable, Equatable, Sendable {
 
     func wins(over other: Self?) -> Bool {
         guard let other else { return true }
+        if isPermanentSolveDeletion != other.isPermanentSolveDeletion { return isPermanentSolveDeletion }
+        let generation = importGeneration ?? 0
+        let otherGeneration = other.importGeneration ?? 0
+        if generation != otherGeneration { return generation > otherGeneration }
         if isDeletion != other.isDeletion { return isDeletion }
         if revision != other.revision { return revision > other.revision }
         return replicaID != other.replicaID && replicaID.uuidString > other.replicaID.uuidString
@@ -201,6 +210,13 @@ struct ResultsSyncReplica: Sendable {
     struct State: Codable, Equatable, Sendable {
         let replicaID: UUID
         var records: [UUID: SyncRecord] = [:]
+
+        func isInferredGroup(_ group: SolveGroup) -> Bool {
+            guard group.name == SolveGroup.cloudPlaceholderName else { return false }
+            let key = SyncedMetadata.group(event: group.event, id: group.id, name: group.name).id
+            guard let record = records[key] else { return true }
+            return record.revision < 0 && record.metadata?.isGroupDeletion == false
+        }
     }
 
     private let file: URL?
@@ -232,7 +248,8 @@ struct ResultsSyncReplica: Sendable {
 
     mutating func edit(_ solve: Solve) throws {
         guard let old = state.records[solve.id], old.solve != nil else { return }
-        try apply(SyncRecord(id: solve.id, revision: old.revision + 1, replicaID: state.replicaID, solve: solve))
+        try apply(SyncRecord(id: solve.id, revision: old.revision + 1, replicaID: state.replicaID, solve: solve,
+                             importGeneration: old.importGeneration))
     }
 
     mutating func delete(_ id: UUID) throws {
@@ -243,8 +260,10 @@ struct ResultsSyncReplica: Sendable {
     mutating func recordMetadata(_ metadata: SyncedMetadata, migrationRevision: Int? = nil) {
         let id = metadata.id
         let previous = state.records[id]
-        guard previous?.metadata != metadata, previous?.metadata?.isGroupDeletion != true,
-              migrationRevision == nil || previous == nil else { return }
+        guard previous?.metadata != metadata, previous?.metadata?.isGroupDeletion != true else { return }
+        if let migrationRevision, let previous {
+            guard case .group = metadata, previous.revision < migrationRevision else { return }
+        }
         state.records[id] = SyncRecord(
             id: id, revision: migrationRevision ?? (max(0, previous?.revision ?? 0) + 1),
             replicaID: state.replicaID, solve: nil, metadata: metadata
@@ -274,7 +293,7 @@ struct ResultsSyncReplica: Sendable {
         }
     }
 
-    mutating func recordGroupChanges(from previous: [SolveGroup], to current: [SolveGroup]) {
+    mutating func recordGroupChanges(from previous: [SolveGroup], to current: [SolveGroup], importing: Bool = false) {
         let before = Dictionary(grouping: previous, by: \.event)
         let after = Dictionary(grouping: current, by: \.event)
         for (event, groups) in after {
@@ -283,7 +302,9 @@ struct ResultsSyncReplica: Sendable {
             let currentIDs = groups.map(\.id)
             let currentIDSet = Set(currentIDs)
             for group in groups where oldNames[group.id] != group.name {
-                recordMetadata(.group(event: event, id: group.id, name: group.name))
+                // A name recovered from a backup must yield to a late explicit rename.
+                let restored = importing && oldNames[group.id] == SolveGroup.cloudPlaceholderName
+                recordMetadata(.group(event: event, id: group.id, name: group.name), migrationRevision: restored ? 0 : nil)
             }
             for id in oldNames.keys where !currentIDSet.contains(id) {
                 recordMetadata(.group(event: event, id: id, name: nil))
@@ -358,19 +379,28 @@ struct ResultsSyncReplica: Sendable {
         return SolveGroup(id: id, event: event, name: "", isDefault: true)
     }
 
-    mutating func recordLocalChanges(from previous: [Solve], to current: [Solve]) throws {
+    enum LocalChange { case regular, undoImport, importDCTimer }
+
+    mutating func recordLocalChanges(from previous: [Solve], to current: [Solve], change: LocalChange = .regular) throws {
         let before = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let after = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var next = state
         for id in before.keys where after[id] == nil {
             guard let record = next.records[id], record.solve != nil else { continue }
-            next.records[id] = SyncRecord(id: id, revision: record.revision + 1, replicaID: next.replicaID, solve: nil)
+            let generation = change == .undoImport ? (record.importGeneration ?? 0) : nil
+            next.records[id] = SyncRecord(id: id, revision: record.revision + 1, replicaID: next.replicaID,
+                                          solve: nil, importGeneration: generation)
         }
         for solve in current where before[solve.id] != solve {
             let previous = next.records[solve.id]
-            if let previous, previous.solve == nil { continue }
+            var generation = previous?.importGeneration
+            if let previous, previous.solve == nil {
+                guard change == .importDCTimer, let closed = previous.importGeneration else { continue }
+                generation = closed + 1
+            }
             next.records[solve.id] = SyncRecord(
-                id: solve.id, revision: (previous?.revision ?? 0) + 1, replicaID: next.replicaID, solve: solve
+                id: solve.id, revision: (previous?.revision ?? 0) + 1, replicaID: next.replicaID,
+                solve: solve, importGeneration: generation
             )
         }
         try persist(next)
@@ -392,20 +422,29 @@ struct ResultsSyncReplica: Sendable {
         }
         try persist(next)
         // Older builds may have queued project preferences in the local database.
-        let pending = next.records.values.filter { $0.isSupportedByCloudSync && $0.wins(over: remoteByID[$0.id]) }
+        var pending = next.records.values.filter { $0.isSupportedByCloudSync && $0.wins(over: remoteByID[$0.id]) }
+        // CloudKit saves are non-atomic. Finish all group batches before sending any solves.
+        let boundary = pending.partition { record in
+            switch record.metadata {
+            case .group, .groupOrder, .defaultGroup: false
+            case .preference, nil: true
+            }
+        }
         if !pending.isEmpty { await onUploadProgress?(0, pending.count) }
         var completed = 0
-        for start in stride(from: 0, to: pending.count, by: Self.uploadBatchSize) {
-            try Task.checkCancellation()
-            let batch = pending[start..<min(start + Self.uploadBatchSize, pending.count)]
-            let results = try await transport.merge(Array(batch))
-            try Task.checkCancellation()
-            let (processed, failure) = try applyBatch(results, for: batch)
-            if processed > 0 {
-                completed += processed
-                await onUploadProgress?(completed, pending.count)
+        for phase in [pending[..<boundary], pending[boundary...]] {
+            for start in stride(from: phase.startIndex, to: phase.endIndex, by: Self.uploadBatchSize) {
+                try Task.checkCancellation()
+                let batch = phase[start..<min(start + Self.uploadBatchSize, phase.endIndex)]
+                let results = try await transport.merge(Array(batch))
+                try Task.checkCancellation()
+                let (processed, failure) = try applyBatch(results, for: batch)
+                if processed > 0 {
+                    completed += processed
+                    await onUploadProgress?(completed, pending.count)
+                }
+                if let failure { throw failure }
             }
-            if let failure { throw failure }
         }
         return remote.count
     }

@@ -1085,6 +1085,14 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    var blockedDCTimerIDs: Set<Solve.ID> {
+        var ids = Set(solves.map(\.id))
+        if let cloudState {
+            ids.formUnion(cloudState.records.values.lazy.filter(\.isPermanentSolveDeletion).map(\.id))
+        }
+        return ids
+    }
+
     func importDCTimer(_ plan: DCTimerImportPlan, destination: DCTimerImportDestination,
                       language: AppLanguage, importedAt: Date = Date(), excluding excludedSessions: Set<Int64> = []) throws -> Int {
         try withLatestResults {
@@ -1096,10 +1104,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
                 error = language.text("无法读取已有成绩。", "Existing results could not be read.")
                 throw CocoaError(.fileWriteUnknown)
             }
-            var knownIDs = Set(solves.map(\.id))
-            if let cloudState {
-                knownIDs.formUnion(cloudState.records.values.filter { $0.solve == nil && $0.metadata == nil }.map(\.id))
-            }
+            var knownIDs = blockedDCTimerIDs
             var updatedGroups = groups
             var imported: [Solve] = []
 
@@ -1117,12 +1122,16 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
                     }
                 case .originalSessions:
                     groupID = "dctimer:\(event):\(session.id):\(session.name)"
-                    if !updatedGroups.contains(where: { $0.id == groupID }) {
-                        let sourceName = session.name.split(whereSeparator: \.isNewline).joined(separator: " ")
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                        let name = sourceName.isEmpty ? (session.id == 0 ? "DCTimer" : "DCTimer \(session.id)") : sourceName
-                        updatedGroups.append(SolveGroup(id: groupID, event: event,
-                                                        name: String(name.prefix(SolveGroup.maximumNameLength)), isDefault: false))
+                    let sourceName = session.name.split(whereSeparator: \.isNewline).joined(separator: " ")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let fallback = session.id == 0 ? "DCTimer" : "DCTimer \(session.id)"
+                    let name = String((sourceName.isEmpty ? fallback : sourceName).prefix(SolveGroup.maximumNameLength))
+                    if let index = updatedGroups.firstIndex(where: { $0.id == groupID }) {
+                        if cloudState?.isInferredGroup(updatedGroups[index]) == true {
+                            updatedGroups[index].name = name
+                        }
+                    } else {
+                        updatedGroups.append(SolveGroup(id: groupID, event: event, name: name, isDefault: false))
                     }
                 }
                 imported += newSolves.map {
@@ -1172,8 +1181,15 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             if cloudState != nil || (cloudSyncEnabled && supportsResultsSync) {
                 var replica = ResultsSyncReplica(state: cloudState ?? .init(replicaID: UUID()))
                 try replica.importSolves(persistedSolves)
-                try replica.recordLocalChanges(from: persistedSolves, to: results)
-                if let groups { replica.recordGroupChanges(from: self.groups, to: groups) }
+                let change: ResultsSyncReplica.LocalChange = switch operation {
+                case .undoImport: .undoImport
+                case .importDCTimer: .importDCTimer
+                default: .regular
+                }
+                try replica.recordLocalChanges(from: persistedSolves, to: results, change: change)
+                if let groups {
+                    replica.recordGroupChanges(from: self.groups, to: groups, importing: operation == .importDCTimer)
+                }
                 nextCloudState = replica.state
             }
             let store = ResultsStore(

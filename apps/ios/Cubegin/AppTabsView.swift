@@ -2684,6 +2684,10 @@ extension ContainerValues {
 }
 
 extension View {
+    func paddedCardRow() -> some View {
+        cardRowLayout().containerValue(\.hasCardRowLayout, true)
+    }
+
     fileprivate func cardRowLayout() -> some View {
         frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .padding(.horizontal, 20)

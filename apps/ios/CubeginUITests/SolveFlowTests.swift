@@ -968,7 +968,7 @@ final class SolveFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_DCTIMER_BACKUP"] = try dctimerFixture()
-        app.launchArguments += ["-app.language", "en"]
+        app.launchArguments += ["-app.language", "en", "--preview-icloud-success"]
         app.launch()
 
         let settings = app.tabBars.buttons["Settings"]
@@ -983,7 +983,9 @@ final class SolveFlowTests: XCTestCase {
 
         let confirm = app.buttons["dctimer.confirmImport"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["2-7"].exists)
+        XCTAssertTrue(app.buttons["dctimer.preview.event.2"].exists)
+        XCTAssertTrue(confirm.isEnabled)
+        chooseImportDestination(app, viaImport: true)
         XCTAssertTrue(confirm.isEnabled)
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Imported 1 result."].waitForExistence(timeout: 5))
@@ -991,7 +993,8 @@ final class SolveFlowTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertFalse(confirm.isEnabled)
-        XCTAssertTrue(app.descendants(matching: .any)["dctimer.preview.duplicates"].firstMatch.exists)
+        app.buttons["dctimer.preview.skipToggle"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dctimer.preview.duplicates"].firstMatch.waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
 
@@ -1016,6 +1019,11 @@ final class SolveFlowTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertTrue(confirm.isEnabled)
+        chooseImportDestination(app, viaImport: true)
+        XCTAssertTrue(confirm.isEnabled)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Imported 1 result."].waitForExistence(timeout: 5))
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -1113,6 +1121,8 @@ final class SolveFlowTests: XCTestCase {
         app.buttons["settings.results.importDCTimer"].tap()
         let confirmImport = app.buttons["dctimer.confirmImport"]
         XCTAssertTrue(confirmImport.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirmImport.isEnabled)
+        chooseImportDestination(app)
         confirmImport.tap()
         XCTAssertTrue(app.staticTexts["Imported 3 results."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["settings.import.lastImportDetails"].exists)
@@ -1163,6 +1173,67 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testDCTimerChangeEvent() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_DCTIMER_BACKUP"] = try dctimerFixture()
+        app.launchArguments += ["-app.language", "en"]
+        app.launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        app.descendants(matching: .any)["settings.results.import"].firstMatch.tap()
+        app.buttons["settings.results.importDCTimer"].tap()
+        let confirm = app.buttons["dctimer.confirmImport"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        let picker = app.buttons["dctimer.preview.event.1"]
+        func selectEvent(_ id: String) {
+            let row = app.buttons["event.choice.\(id)"]
+            let first = app.buttons["event.choice.333"]
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let top = origin.withOffset(CGVector(dx: first.frame.midX, dy: first.frame.midY + 20))
+            let bottom = top.withOffset(CGVector(dx: 0, dy: 155))
+            for _ in 0..<5 where !row.isHittable {
+                bottom.press(forDuration: 0.05, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertTrue(row.isHittable)
+            row.tap()
+        }
+        XCTAssertTrue(confirm.isEnabled)
+        XCTAssertEqual(picker.value as? String, "3x3x3")
+        chooseImportDestination(app)
+        XCTAssertTrue(confirm.isEnabled)
+        picker.tap()
+        selectEvent("clock")
+        XCTAssertTrue(app.buttons["dctimer.preview.group.1"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
+        XCTAssertFalse(confirm.isEnabled)
+        picker.tap()
+        let training = app.buttons["event.mode.training"]
+        XCTAssertTrue(training.waitForExistence(timeout: 5))
+        training.tap()
+        app.buttons["3x3x3 CFOP"].tap()
+        let pll = app.buttons["event.choice.333.pll"]
+        pll.tap()
+        XCTAssertTrue(confirm.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertEqual(picker.value as? String, "3x3x3 CFOP · PLL")
+        picker.tap()
+        XCTAssertTrue(pll.waitForExistence(timeout: 5))
+        XCTAssertTrue(training.isSelected)
+        XCTAssertTrue(pll.isSelected)
+        pll.tap()
+        app.buttons["dctimer.preview.event.2"].tap()
+        selectEvent("pyram")
+        let unmatched = app.buttons["dctimer.preview.group.2"]
+        XCTAssertTrue(unmatched.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(unmatched.isSelected)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Imported 2 results."].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testDCTimerImportCanSkipGroups() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -1186,7 +1257,32 @@ final class SolveFlowTests: XCTestCase {
         let skip = groups["dctimer.preview.group.3"].firstMatch
         if !skip.isHittable { app.swipeUp() }
         XCTAssertTrue(skip.isSelected)
+        XCTAssertTrue(keep.isSelected)
+        let excluded = app.descendants(matching: .any)["dctimer.preview.excluded"].firstMatch
+        let toggle = app.buttons["dctimer.preview.skipToggle"]
+        XCTAssertFalse(excluded.exists)
+        toggle.tap()
+        XCTAssertTrue(excluded.waitForExistence(timeout: 5))
+        let initialY = skip.frame.minY
         tapCardRowEdge(skip)
+        XCTAssertFalse(skip.isSelected)
+        XCTAssertEqual(skip.frame.minY, initialY, accuracy: 1)
+        let info = app.buttons["dctimer.preview.skipInfo"]
+        XCTAssertTrue(info.waitForExistence(timeout: 5))
+        info.tap()
+        let explanation = app.staticTexts["dctimer.reason.excluded"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["dctimer.reason.unmatched"].exists)
+        XCTAssertTrue(app.staticTexts["dctimer.reason.duplicates"].exists)
+        XCTAssertTrue(app.staticTexts["dctimer.reason.incompatible"].exists)
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(excluded.exists)
+        toggle.tap()
+        XCTAssertTrue(excluded.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(confirm.isEnabled)
+        chooseImportDestination(app, viaImport: true)
+        XCTAssertTrue(confirm.isEnabled)
         keep.tap()
         XCTAssertFalse(confirm.isEnabled)
         keep.tap()
@@ -1197,8 +1293,42 @@ final class SolveFlowTests: XCTestCase {
         entry.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         XCTAssertTrue(confirm.isEnabled)
+        XCTAssertTrue(skip.isSelected)
+        chooseImportDestination(app, viaImport: true, title: "Merge into default groups")
+        XCTAssertTrue(confirm.isEnabled)
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Imported 2 results."].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func chooseImportDestination(_ app: XCUIApplication, viaImport: Bool = false,
+                                         title: String = "Keep original groups") {
+        let destination = app.buttons["dctimer.destination"]
+        XCTAssertTrue(destination.label.contains("Choose") || (destination.value as? String) == "Choose")
+        let confirm = app.buttons["dctimer.confirmImport"]
+        let hint = app.staticTexts["dctimer.destination.hint"]
+        if viaImport {
+            confirm.tap()
+            XCTAssertTrue(hint.waitForExistence(timeout: 5))
+            XCTAssertFalse(confirm.isEnabled)
+            let header = app.staticTexts["dctimer.destination.header"]
+            XCTAssertTrue(header.exists)
+            XCTAssertLessThanOrEqual(header.frame.maxY, destination.frame.minY)
+            XCTAssertGreaterThanOrEqual(hint.frame.minY, destination.frame.maxY)
+            XCTAssertTrue(destination.isHittable)
+            XCTAssertFalse(app.buttons[title].exists)
+        }
+        destination.tap()
+        let option = app.buttons[title]
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Choose import destination"].exists)
+        option.tap()
+        let updated = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@ OR label CONTAINS %@", title, title), object: destination)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        XCTAssertFalse(hint.exists)
+        XCTAssertTrue(confirm.isEnabled)
+        XCTAssertTrue(confirm.isHittable)
     }
 
     @MainActor

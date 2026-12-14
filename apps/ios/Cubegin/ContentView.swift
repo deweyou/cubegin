@@ -2332,110 +2332,19 @@ struct EventPicker: View {
     var maximumPopoverHeight = Self.defaultPopoverHeight
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
-    @State private var browsingMode = ScrambleMode.standard
-    @State private var expandedTrainingGroups: Set<String> = []
-
     var body: some View {
         Self.projectButton(event: model.event, language: language, large: large, titleWidthLimit: titleWidthLimit,
                            minimumTargetWidth: minimumTargetWidth, minimumTargetHeight: minimumTargetHeight) {
             guard !model.isPressing else { return }
-            browsingMode = model.mode
-            expandedTrainingGroups.removeAll()
-            if browsingMode == .training,
-               let choice = ScrambleCatalog.training.first(where: { $0.id == model.event }) {
-                expandedTrainingGroups.insert(choice.group(in: language))
-            }
             isPresented = true
         }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    ForEach(ScrambleMode.allCases) { mode in
-                        CapsuleSegmentButton(mode.title(in: language), isSelected: mode == browsingMode) {
-                            browsingMode = mode
-                        }
-                        .accessibilityIdentifier("event.mode.\(mode.rawValue)")
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                ScrollViewReader { scroll in
-                    List {
-                        if browsingMode == .standard {
-                            ForEach(ScrambleCatalog.standard, content: projectRow)
-                        } else {
-                            ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
-                                trainingGroupRow(group)
-                                if expandedTrainingGroups.contains(group) {
-                                    ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
-                                        projectRow(choice)
-                                            .padding(.leading, 16)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .id(browsingMode)
-                    .listStyle(.plain)
-                    .onAppear {
-                        if browsingMode == model.mode {
-                            scroll.scrollTo(model.event, anchor: .center)
-                        }
-                    }
-                }
+            EventSelectionPanel(selectedEvent: model.event, language: language, maximumPopoverHeight: maximumPopoverHeight) { mode, event in
+                isPresented = false
+                model.mode = mode
+                model.eventSelection = event
             }
-            .frame(width: 300)
-            .frame(idealHeight: maximumPopoverHeight, maxHeight: maximumPopoverHeight)
-            .presentationCompactAdaptation(.popover)
         }
-    }
-
-    private func trainingGroupRow(_ group: String) -> some View {
-        let isExpanded = expandedTrainingGroups.contains(group)
-        return Button {
-            withAnimation {
-                if isExpanded {
-                    expandedTrainingGroups.remove(group)
-                } else {
-                    expandedTrainingGroups.insert(group)
-                }
-            }
-        } label: {
-            HStack {
-                Text(group)
-                Spacer()
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(isExpanded ? language.text("已展开", "Expanded") : language.text("已折叠", "Collapsed"))
-    }
-
-    private func projectRow(_ choice: ScrambleChoice) -> some View {
-        Button {
-            isPresented = false
-            model.mode = browsingMode
-            model.eventSelection = choice.id
-        } label: {
-            HStack {
-                Text(choice.title(in: language))
-                Spacer()
-                if choice.id == model.event {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.semibold))
-                        .accessibilityHidden(true)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(choice.id == model.event ? .isSelected : [])
-        .accessibilityIdentifier("event.choice.\(choice.id)")
-        .id(choice.id)
     }
 
     static func projectButton(event: String, language: AppLanguage, large: Bool,
@@ -2472,6 +2381,120 @@ struct EventPicker: View {
         }
         .font(large ? .body.weight(.medium) : .subheadline.weight(.medium))
         .foregroundStyle(.primary)
+    }
+
+}
+
+struct EventSelectionPanel: View {
+    let selectedEvent: String?
+    let language: AppLanguage
+    let maximumPopoverHeight: CGFloat
+    let standardTitle: String
+    let onSelect: (ScrambleMode, String) -> Void
+    private let selectedMode: ScrambleMode
+    @State private var browsingMode: ScrambleMode
+    @State private var expandedTrainingGroups: Set<String>
+
+    init(selectedEvent: String?, language: AppLanguage, standardTitle: String? = nil,
+         maximumPopoverHeight: CGFloat = EventPicker.defaultPopoverHeight,
+         onSelect: @escaping (ScrambleMode, String) -> Void) {
+        self.selectedEvent = selectedEvent
+        self.standardTitle = standardTitle ?? ScrambleMode.standard.title(in: language)
+        self.language = language
+        self.maximumPopoverHeight = maximumPopoverHeight
+        self.onSelect = onSelect
+        let training = ScrambleCatalog.training.first { $0.id == selectedEvent }
+        selectedMode = training == nil ? .standard : .training
+        _browsingMode = State(initialValue: selectedMode)
+        _expandedTrainingGroups = State(initialValue: training.map { [$0.group(in: language)] } ?? [])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach(ScrambleMode.allCases) { mode in
+                    CapsuleSegmentButton(mode == .standard ? standardTitle : mode.title(in: language), isSelected: mode == browsingMode) {
+                        browsingMode = mode
+                    }
+                    .accessibilityIdentifier("event.mode.\(mode.rawValue)")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            ScrollViewReader { scroll in
+                List {
+                    if browsingMode == .standard {
+                        ForEach(ScrambleCatalog.standard, content: projectRow)
+                    } else {
+                        ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
+                            trainingGroupRow(group)
+                            if expandedTrainingGroups.contains(group) {
+                                ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
+                                    projectRow(choice)
+                                        .padding(.leading, 16)
+                                }
+                            }
+                        }
+                    }
+                }
+                .id(browsingMode)
+                .listStyle(.plain)
+                .onAppear {
+                    if browsingMode == selectedMode, let selectedEvent {
+                        scroll.scrollTo(selectedEvent, anchor: .center)
+                    }
+                }
+            }
+        }
+        .frame(width: 300)
+        .frame(idealHeight: maximumPopoverHeight, maxHeight: maximumPopoverHeight)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    private func trainingGroupRow(_ group: String) -> some View {
+        let isExpanded = expandedTrainingGroups.contains(group)
+        return Button {
+            withAnimation {
+                if isExpanded {
+                    expandedTrainingGroups.remove(group)
+                } else {
+                    expandedTrainingGroups.insert(group)
+                }
+            }
+        } label: {
+            HStack {
+                Text(group)
+                Spacer()
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isExpanded ? language.text("已展开", "Expanded") : language.text("已折叠", "Collapsed"))
+    }
+
+    private func projectRow(_ choice: ScrambleChoice) -> some View {
+        Button {
+            onSelect(browsingMode, choice.id)
+        } label: {
+            HStack {
+                Text(choice.title(in: language))
+                Spacer()
+                if choice.id == selectedEvent {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(choice.id == selectedEvent ? .isSelected : [])
+        .accessibilityIdentifier("event.choice.\(choice.id)")
+        .id(choice.id)
     }
 
 }
