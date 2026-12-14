@@ -114,6 +114,22 @@
       "archiveSha256": "28f68627705b379cca581e66e8141569a03d2f0961d1962f5cf4b4a360cdf800",
       "ipa": "local:CubeginReleaseArchives/ios/1.0.0/16/Cubegin-ios-1.0.0-build-16.ipa",
       "ipaSha256": "87dabe52ad837890d53f840d68b96514da6bd5969093ac5d9c9f45baaa2f6979"
+    },
+    "17": {
+      "version": "1.1.0",
+      "commit": "cd5cd31b7361ad220ca8f6f8758cbfff2285022a",
+      "archive": "local:CubeginReleaseArchives/ios/1.1.0/17/Cubegin-ios-1.1.0-build-17.xcarchive.zip",
+      "archiveSha256": "d9f99e8f9ba5719a9d58523b44488ede89fe3d5e028b530fe97e36a29a17c752",
+      "ipa": "local:CubeginReleaseArchives/ios/1.1.0/17/Cubegin-ios-1.1.0-build-17.ipa",
+      "ipaSha256": "2bf00d6abf67225825b3e5324a521dea9cb397bf25d500267e3d6494ce749515"
+    },
+    "18": {
+      "version": "1.1.0",
+      "commit": "1661169e3ff0cdddc877eb7a2cab0366c75fe8d4",
+      "archive": "local:CubeginReleaseArchives/ios/1.1.0/18/Cubegin-ios-1.1.0-build-18.xcarchive.zip",
+      "archiveSha256": "99dce007ee469c6062a5abb9ef233923674e1d37b8dde5f2a7b440d0b200d2f3",
+      "ipa": "local:CubeginReleaseArchives/ios/1.1.0/18/Cubegin-ios-1.1.0-build-18.ipa",
+      "ipaSha256": "a6ca1c4a49d4762661eb2d47b6d07f9cef8a20b6a254cb300df5ca835132ee28"
     }
   }
 }

@@ -2601,6 +2601,31 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testShortHorizontalMovementStartsTimer() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                                "-timer.entryMethod", "timer",
+                                "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "0",
+                                "-timer.swipe.left", "manualEntry", "-timer.swipe.right", "newScramble"]
+        app.launch()
+
+        let readout = app.descendants(matching: .any)["timer.readout"]
+        let scramble = app.descendants(matching: .any)["timer.scramble"]
+        for horizontal in [-22.0, 22.0] {
+            XCTAssertTrue(scramble.waitForExistence(timeout: 20))
+            let touch = timerTouchTarget(readout)
+            touch.press(forDuration: 0.01, thenDragTo: touch.withOffset(CGVector(dx: horizontal, dy: 0)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5), "Offset: \(horizontal)")
+            touch.tap()
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+        }
+    }
+
+    @MainActor
     func testTimerSwipeShortcutsPersistAndUseTheExistingSolveFlows() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4",
                       "The Duo has a separate touch surface.")
@@ -2658,10 +2683,6 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(scramble.waitForExistence(timeout: 20))
         let originalScramble = scramble.label
         let field = app.textFields["manual-result.time"]
-        swipe(to: center.withOffset(CGVector(dx: 22, dy: 0)))
-        XCTAssertEqual(scramble.label, originalScramble)
-        XCTAssertEqual(readout.label, "Start timer")
-
         swipe(to: right)
         let newScramble = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == YES AND label != %@", originalScramble), object: scramble

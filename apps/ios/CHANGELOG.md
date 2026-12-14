@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG_ZH.md)
 
+## 1.1.0
+
+- Share solve results and practice stats.
+- Fixed an issue that could prevent the timer from starting when the scramble diagram failed to load.
+- Fixed an issue where a small sideways movement could prevent timing from starting.
+
 ## 1.0.0
 
 - Time solves with touch or a hardware keyboard, with optional WCA inspection and customizable swipe shortcuts.
