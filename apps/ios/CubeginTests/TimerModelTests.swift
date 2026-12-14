@@ -760,6 +760,18 @@ struct TimerModelTests {
     }
 
     @Test
+    func upwardCancellationCanFollowShortHorizontalMovement() {
+        let sideways = TimerTouchMovement.press.next(translation: CGSize(width: 22, height: 0),
+                                                      isReady: true, canSwipe: true, keepsTimerPress: true)
+        #expect(sideways == .swipe)
+        let upward = CGSize(width: 22, height: -160)
+        #expect(sideways.next(translation: upward, isReady: true, canSwipe: false,
+                              keepsTimerPress: true) == .cancelZone)
+        #expect(sideways.next(translation: upward, isReady: true, canSwipe: false,
+                              keepsTimerPress: false) == .swipe)
+    }
+
+    @Test
     func timerModeAllowsOneOffManualEntryOnlyWhileIdle() async throws {
         try await withFixture { fixture in
             fixture.defaults.set(true, forKey: TimerModel.inspectionKey)

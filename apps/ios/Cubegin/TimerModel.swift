@@ -95,6 +95,21 @@ enum SolveEntryMethod: String, CaseIterable {
     }
 }
 
+enum TimerTouchMovement {
+    case press, cancelZone, swipe, failed
+
+    func next(translation: CGSize, isReady: Bool, canSwipe: Bool, keepsTimerPress: Bool) -> Self {
+        let horizontal = abs(translation.width)
+        let vertical = abs(translation.height)
+        guard self == .press || (self == .swipe && keepsTimerPress),
+              hypot(horizontal, vertical) > 10 else { return self }
+        if isReady, -translation.height > horizontal { return .cancelZone }
+        guard self == .press else { return self }
+        if canSwipe, horizontal > vertical { return .swipe }
+        return isReady ? self : .failed
+    }
+}
+
 enum TimerSwipeDirection: String, CaseIterable {
     case left, right
 
