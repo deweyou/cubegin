@@ -1683,7 +1683,6 @@ private struct TimerTouchSurface: UIViewRepresentable {
     }
 
     final class PressRecognizer: UIGestureRecognizer {
-        private enum Movement { case press, cancelZone, swipe }
         private enum Zone { case timer, scramble, controls }
         private static let controlHold = Duration.milliseconds(250)
 
@@ -1692,7 +1691,7 @@ private struct TimerTouchSurface: UIViewRepresentable {
         weak var surface: Surface?
         var observesCoveredTouches = false
         private var initialPoint: CGPoint?
-        private var movement = Movement.press
+        private var movement = TimerTouchMovement.press
         private var canSwipe = false
         private var zone = Zone.timer
         private var holdTask: Task<Void, Never>?
@@ -1771,23 +1770,23 @@ private struct TimerTouchSurface: UIViewRepresentable {
         }
 
         private func trackMovement(to point: CGPoint) {
-            guard let initialPoint, let callbacks, movement != .swipe else { return }
-            let dx = point.x - initialPoint.x
-            let dy = point.y - initialPoint.y
-            if movement == .cancelZone {
+            guard let initialPoint, let callbacks else { return }
+            let translation = CGSize(width: point.x - initialPoint.x, height: point.y - initialPoint.y)
+            let previousMovement = movement
+            movement = movement.next(translation: translation, isReady: callbacks.isReady,
+                                     canSwipe: canSwipe && !callbacks.hasSettledPress,
+                                     keepsTimerPress: zone == .timer)
+            switch movement {
+            case .press:
+                break
+            case .cancelZone:
                 updateCancelZone(at: point, callbacks: callbacks)
-            } else if hypot(dx, dy) > 10 {
-                if callbacks.isReady, -dy > abs(dx) {
-                    movement = .cancelZone
-                    updateCancelZone(at: point, callbacks: callbacks)
-                } else if canSwipe, !callbacks.hasSettledPress, abs(dx) > abs(dy) {
-                    // Keep the timer press until the release confirms a swipe.
-                    movement = .swipe
-                    if zone == .controls { callbacks.onCancel() }
-                    if zone != .timer, state == .possible { state = .began }
-                } else if !callbacks.isReady {
-                    state = .failed
-                }
+            case .swipe:
+                guard previousMovement != .swipe else { return }
+                if zone == .controls { callbacks.onCancel() }
+                if zone != .timer, state == .possible { state = .began }
+            case .failed:
+                state = .failed
             }
         }
 
