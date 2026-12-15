@@ -210,6 +210,7 @@ struct AppTabsView: View {
         model.started != nil || model.inspectionStarted != nil
     }
     @State private var selection = Destination.initial
+    @State private var screenshotSolveID: Solve.ID?
     @State private var timerIsReady = false
     @State private var mountedTabs: Set<Destination> = []
     @State private var prefetchedResults: (request: ResultsFirstPageRequest, page: SolvePage)?
@@ -438,6 +439,7 @@ struct AppTabsView: View {
         if destination == .results, selection != .results, lastHandledTimedSolveID != model.lastSavedTimedSolveID {
             showSingleResults()
         }
+        if destination != .home { screenshotSolveID = nil }
         selection = destination
     }
 
@@ -458,7 +460,8 @@ struct AppTabsView: View {
             Tab(value: Destination.home) {
                 ContentView(
                     model: model,
-                    isTimerActive: isActive && selection == .home && scenePhase == .active,
+                    isTimerSelected: isActive && selection == .home,
+                    screenshotSolveID: $screenshotSolveID,
                     leadingNavigationWidth: railOnLeft ? railSpace : 0,
                     trailingNavigationWidth: railOnLeft ? 0 : railSpace,
                     navigationInset: sideNavigationInset ?? 0,

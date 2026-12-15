@@ -3,7 +3,10 @@ import WebKit
 
 struct ContentView: View {
     @Bindable var model: TimerModel
-    let isTimerActive: Bool
+    let isTimerSelected: Bool
+    @Binding var screenshotSolveID: Solve.ID?
+    @Environment(\.scenePhase) private var scenePhase
+    private var isTimerActive: Bool { isTimerSelected && scenePhase == .active }
     var leadingNavigationWidth: CGFloat = 0
     var trailingNavigationWidth: CGFloat = 0
     var navigationInset: CGFloat = 0
@@ -40,7 +43,6 @@ struct ContentView: View {
     @State private var timerTouchResumesAt: ContinuousClock.Instant?
     @State private var solveToDelete: Solve?
     @State private var solveToShare: Solve?
-    @State private var screenshotSharePrompt: (solveID: Solve.ID, receivedAt: ContinuousClock.Instant)?
     @State private var manualContext: ManualSolveContext?
     @State private var showsRelayScrambles = false
     @State private var showsGenerating = false
@@ -79,17 +81,22 @@ struct ContentView: View {
     private var usesTopNavigation: Bool {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
     }
-    private var canUseTimerInput: Bool {
-        isTimerActive && !showsProjectList && !showsRelayScrambles && assistScramble == nil && solveToDelete == nil
-            && manualContext == nil && solveToShare == nil
+    private var canUseTimerInput: Bool { isTimerActive && !hasTimerOverlay }
+    private var hasTimerOverlay: Bool {
+        showsProjectList || showsRelayScrambles || assistScramble != nil || solveToDelete != nil
+            || manualContext != nil || solveToShare != nil
     }
     private var canUseTimerTouch: Bool {
         canUseTimerInput && (timerTouchResumesAt.map { ContinuousClock.now >= $0 } ?? true)
     }
+    // The system screenshot editor can interrupt input while the same result remains selected.
     private var shareableTimedSolve: Solve? {
-        guard canUseTimerInput, !showsTimingLayout, !model.isPressing, model.error == nil,
-              let solve = model.lastSolve, model.lastSavedTimedSolveID == solve.id else { return nil }
+        guard !showsTimingLayout, let solve = model.lastSolve, model.lastSavedTimedSolveID == solve.id,
+              solve.event == model.event, ResultsGroupKey(solve).id == model.currentGroup?.id else { return nil }
         return solve
+    }
+    private var showsScreenshotShare: Bool {
+        screenshotSolveID != nil && screenshotSolveID == shareableTimedSolve?.id
     }
 
     private var presentedCelebration: SolveCelebration? {
@@ -197,18 +204,12 @@ struct ContentView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
-            guard let solve = shareableTimedSolve else { return }
-            screenshotSharePrompt = (solve.id, .now)
+            guard isTimerSelected, scenePhase != .background, !hasTimerOverlay, !model.isPressing,
+                  model.error == nil, let solve = shareableTimedSolve else { return }
+            screenshotSolveID = solve.id
         }
         .onChange(of: shareableTimedSolve?.id) { _, solveID in
-            if screenshotSharePrompt?.solveID != solveID { screenshotSharePrompt = nil }
-        }
-        .task(id: screenshotSharePrompt?.receivedAt) {
-            guard screenshotSharePrompt != nil else { return }
-            do { try await Task.sleep(for: .seconds(5)) }
-            catch { return }
-            guard !Task.isCancelled else { return }
-            screenshotSharePrompt = nil
+            if screenshotSolveID != solveID { screenshotSolveID = nil }
         }
         .sheet(isPresented: $showsRelayScrambles, onDismiss: resumeTimerInput) {
             if let batch = model.relayScrambles { RelayScrambleSheet(batch: batch) }
@@ -306,24 +307,41 @@ struct ContentView: View {
     }
 
     private var screenshotShareToast: some View {
-        Group {
-            if let solve = shareableTimedSolve, screenshotSharePrompt?.solveID == solve.id {
-                Button {
-                    screenshotSharePrompt = nil
-                    solveToShare = solve
-                } label: {
-                    Label(language.text("分享这条成绩", "Share this solve"), systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                        .offset(y: -1.5)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .accessibilityIdentifier("timer.screenshot-share")
-                .transition(.opacity)
+        HStack(spacing: 0) {
+            Button {
+                guard let solve = shareableTimedSolve, screenshotSolveID == solve.id else { return }
+                screenshotSolveID = nil
+                solveToShare = solve
+            } label: {
+                Label(language.text("分享这条成绩", "Share this solve"), systemImage: "square.and.arrow.up")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityIdentifier("timer.screenshot-share")
+            Divider().frame(height: 16)
+            Button {
+                screenshotSolveID = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 10)
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(language.text("关闭分享提示", "Dismiss share prompt"))
+            .accessibilityIdentifier("timer.screenshot-share.dismiss")
+            // Keep the 44 pt hit target while trimming the capsule's trailing space.
+            .padding(.trailing, -6)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenshotSharePrompt?.receivedAt)
+        .buttonStyle(.plain)
+        .glassEffect(.regular, in: .capsule)
+        .transition(.opacity)
     }
 
     private func cancelHint(atLowerDisplay: Bool) -> some View {
@@ -602,7 +620,7 @@ struct ContentView: View {
         let columnsWidth = max(2, layoutWidth - 2 * edgePadding - columnSpacing)
         let scrambleWidth = columnsWidth * (landscapeContentInsets?.scrambleColumnFraction ?? 0.55)
         let timerWidth = columnsWidth - scrambleWidth
-        let columnsHeight = max(1, timerFrame.height - columnsTop - Self.landscapeBottomInset)
+        let columnsHeight = max(1, timerFrame.height - columnsTop - Self.landscapeBottomInset - sharePromptClearance)
         let diagramWidth = scrambleWidth * 0.72
         let diagramAspectRatio = model.scramble?.diagramAspectRatio ?? (4.0 / 3)
         let diagramHeight = min(columnsHeight * 0.34, diagramWidth / CGFloat(diagramAspectRatio))
@@ -715,7 +733,8 @@ struct ContentView: View {
         let footerWidth = max(0, contentWidth - footerSpacing)
         let summaryWidth = min(144, footerWidth * 0.46)
         let diagramWidth = footerWidth - summaryWidth
-        let diagramClearance: CGFloat = model.lastSolve == nil ? 68 : max(68, 14 + compactControlSize + diagramBottomPadding + 8)
+        let footerInset = diagramBottomPadding + sharePromptClearance
+        let diagramClearance: CGFloat = model.lastSolve == nil ? 68 : max(68, 14 + compactControlSize + footerInset + 8)
         let diagramHeight = max(0, min(180, height / 2 - timerNumberHeight / 2 - diagramClearance))
 
         let diagramAspectRatio = CGFloat(model.scramble?.diagramAspectRatio ?? (4.0 / 3))
@@ -738,7 +757,7 @@ struct ContentView: View {
         let timerHorizontalPadding: CGFloat = 12
         let availableRecentHalfHeight = height / 2 - max(
             topClearance + controlsHeight + controlSpacing + formulaHeight,
-            diagramHeight + diagramBottomPadding
+            diagramHeight + footerInset
         )
         let recentRowHeight = max(compactRecentRowHeight,
                                   min(preferredRecentRowHeight, (availableRecentHalfHeight / recentColumnHalfRows).rounded(.down)))
@@ -794,7 +813,7 @@ struct ContentView: View {
                 }
             }
             .frame(width: contentWidth, alignment: .trailing)
-            .padding(.bottom, diagramBottomPadding)
+            .padding(.bottom, footerInset)
             .frame(height: height, alignment: .bottom)
             .opacity(showsTimingLayout || diagramHeight == 0 ? 0 : 1)
             .allowsHitTesting(model.selectedRelay != nil)
@@ -813,7 +832,7 @@ struct ContentView: View {
         .frame(height: height)
         .overlay(alignment: .bottom) {
             timerBottomToast
-                .padding(.bottom, screenshotSharePrompt == nil ? 24 : 14)
+                .padding(.bottom, showsScreenshotShare ? 14 : 24)
         }
         .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: maximumWidth)
@@ -1406,9 +1425,11 @@ struct ContentView: View {
         }
     }
 
+    private var sharePromptClearance: CGFloat { showsScreenshotShare ? 44 + 10 : 0 }
+
     @ViewBuilder
     private var timerBottomToast: some View {
-        if screenshotSharePrompt != nil {
+        if showsScreenshotShare {
             screenshotShareToast
         } else {
             celebrationToast

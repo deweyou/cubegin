@@ -558,6 +558,33 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testScreenshotShareDismissTargetInChinese() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_SCREENSHOT_NOTIFICATION"] = "1"
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "0"]
+        app.launch()
+        XCTAssertTrue(app.buttons["timer.formula-hints"].waitForExistence(timeout: 20))
+        let center = timerTouchTarget(app.descendants(matching: .any)["timer.readout"])
+        center.press(forDuration: 0.4)
+        center.tap()
+        XCTAssertTrue(app.buttons["timer.penalty.plusTwo"].waitForExistence(timeout: 5))
+        app.buttons["test.screenshot-notification"].tap()
+        let prompt = app.buttons["timer.screenshot-share"]
+        let dismiss = app.buttons["timer.screenshot-share.dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(dismiss.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44)
+        XCTAssertLessThanOrEqual(prompt.frame.maxX, dismiss.frame.minX)
+        captureScreen("Share spacing zh")
+        dismiss.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["timer.penalty.plusTwo"].exists)
+    }
+
+    @MainActor
     func testScreenshotOffersShareOnlyForStoppedTimerWithSolve() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -593,7 +620,6 @@ final class SolveFlowTests: XCTestCase {
 
         center.tap()
         XCTAssertTrue(app.buttons["timer.penalty.plusTwo"].waitForExistence(timeout: 5))
-        let stoppedTime = try XCTUnwrap(timer.value as? String)
         screenshot.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         XCTAssertFalse(share.exists)
@@ -602,12 +628,30 @@ final class SolveFlowTests: XCTestCase {
             XCTAssertLessThan(prompt.frame.maxY, tabBar.frame.minY)
             XCTAssertLessThan(tabBar.frame.minY - prompt.frame.maxY, 24)
         }
+        let diagram = app.descendants(matching: .any)["timer.scramble-diagram"].firstMatch
+        XCTAssertTrue(diagram.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(diagram.frame.maxY, prompt.frame.minY)
         captureScreen("Screenshot offers to share without covering the timer")
-        XCTAssertTrue(prompt.waitForNonExistence(timeout: 7))
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertLessThanOrEqual(diagram.frame.maxY, prompt.frame.minY)
+        captureScreen("Screenshot landscape")
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(prompt.waitForNonExistence(timeout: 6))
         XCTAssertFalse(share.exists)
+        app.buttons["timer.screenshot-share.dismiss"].tap()
+        XCTAssertFalse(prompt.exists)
 
         screenshot.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        app.buttons["timer.penalty.plusTwo"].tap()
+        let stoppedTime = try XCTUnwrap(timer.value as? String)
+        XCTAssertTrue(stoppedTime.hasSuffix("+"))
+        XCTAssertTrue(prompt.isHittable)
         prompt.tap()
         let preview = app.images["solve-share.preview"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -616,10 +660,22 @@ final class SolveFlowTests: XCTestCase {
         captureScreen("Stopped timer screenshot opens the matching solve")
 
         share.buttons["Close"].tap()
-        app.tabBars.buttons["Results"].tap()
+        XCTAssertTrue(screenshot.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(prompt.exists)
+        screenshot.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "Results").firstMatch.tap()
         XCTAssertTrue(app.buttons["solve-row-1"].waitForExistence(timeout: 10))
         screenshot.tap()
         XCTAssertFalse(prompt.waitForExistence(timeout: 1))
+        app.buttons.matching(identifier: "Home").firstMatch.tap()
+        XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists)
+        screenshot.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        timerTouchTarget(timer).tap()
+        XCTAssertTrue(inspection.waitForExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists)
     }
 #endif
 
