@@ -68,6 +68,7 @@ enum InspectionVoice: String, CaseIterable {
 
 enum TimerDisplay: String, CaseIterable {
     case realtime, seconds, observation
+    static let maximumMilliseconds = 35_999_999
 
     func title(in language: AppLanguage) -> String {
         switch self {
@@ -154,6 +155,7 @@ struct ManualSolveContext: Identifiable {
     let event: String
     let scramble: String
     let groupID: String?
+    var relayID: UUID?
 }
 
 private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
@@ -183,9 +185,20 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     private var usesManualEntry: Bool { defaults.string(forKey: Self.entryMethodKey) == SolveEntryMethod.manual.rawValue }
 
     var usesInspection: Bool {
-        !usesManualEntry && defaults.bool(forKey: Self.inspectionKey)
-            && (mode == .standard || defaults.bool(forKey: Self.trainingInspectionKey))
-            && !["333bld", "444bld", "555bld"].contains(event)
+        guard !usesManualEntry, defaults.bool(forKey: Self.inspectionKey) else { return false }
+        let inspectedEvent: String
+        let training: Bool
+        switch selectedRelay {
+        case .interval: return true
+        case let .repeated(id, _):
+            inspectedEvent = id
+            training = ScrambleCatalog.training.contains { $0.id == id }
+        case nil:
+            inspectedEvent = event
+            training = mode == .training
+        }
+        return !["333bld", "444bld", "555bld"].contains(inspectedEvent)
+            && (!training || defaults.bool(forKey: Self.trainingInspectionKey))
     }
 
     private(set) var inspectionStarted: ContinuousClock.Instant?
@@ -275,10 +288,43 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     var trainingEvent: String {
         didSet { storeProjectPreference(trainingEvent, key: Self.trainingEventKey) }
     }
-    var event: String { mode == .standard ? standardEvent : trainingEvent }
+    private(set) var relayScrambles: RelayScrambles?
+    private(set) var selectedRelay: RelayProject? {
+        didSet {
+            relayScrambles?.cancel()
+            nextRelay?.cancel()
+            nextRelay = nil
+            relayScrambles = selectedRelay.map(makeRelayBatch)
+        }
+    }
+    private var nextRelay: RelayScrambles?
+    private let generateRelayAlgorithm: @Sendable (String) async throws -> String
+    private(set) var pendingRelay: Solve?
+    private var pendingEntryMethod: SolveEntryMethod = .timer
+    private(set) var relaySaveError: String?
+    private var canStart: Bool { !busy && (scramble != nil || relayScrambles != nil) }
+
+    private func makeRelayBatch(_ project: RelayProject) -> RelayScrambles {
+        let batch = RelayScrambles(project: project, generate: generateRelayAlgorithm)
+        batch.preload()
+        return batch
+    }
+
+    var event: String { selectedRelay?.eventID ?? (mode == .standard ? standardEvent : trainingEvent) }
+
+    func selectRelay(_ project: RelayProject?) {
+        guard pendingRelay == nil, started == nil, project != selectedRelay else { return }
+        selectedRelay = project
+        if project != nil { refresh() }
+    }
+
     var eventSelection: String {
         get { event }
-        set { if mode == .standard { standardEvent = newValue } else { trainingEvent = newValue } }
+        set {
+            guard pendingRelay == nil else { return }
+            selectedRelay = nil
+            if mode == .standard { standardEvent = newValue } else { trainingEvent = newValue }
+        }
     }
     private(set) var scramble: Scramble?
     private(set) var nextScramble: Scramble?
@@ -597,6 +643,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             AppTelemetry.record(.playInspectionAudio, $0, impact: .degraded)
         },
         recordProductEvent: @escaping @MainActor (ProductEvent) -> Void = { AppTelemetry.record($0) },
+        generateRelayAlgorithm: @escaping @Sendable (String) async throws -> String = Engine.algorithm,
         generateScramble: @escaping @Sendable (String) async throws -> Scramble = Engine.scramble
     ) {
         let persistence = ResultsPersistence(url: storage)
@@ -612,6 +659,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         self.now = now
         self.loadInspectionPlayer = loadInspectionPlayer
         self.onInspectionAudioFailure = onInspectionAudioFailure
+        self.generateRelayAlgorithm = generateRelayAlgorithm
         self.generateScramble = generateScramble
         self.recordProductEvent = recordProductEvent
         self.standardEvent = ScrambleCatalog.restored(Self.standardEventKey, training: false, defaults: defaults)
@@ -637,8 +685,14 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             }
         }
         if solves.isEmpty, Self.usesCelebrationUITestHistory {
+            let groupName = ProcessInfo.processInfo.environment["CUBEGIN_UI_TEST_STATISTICS_GROUP"]
+            let historyRelay = ProcessInfo.processInfo.environment["CUBEGIN_UI_TEST_HISTORY_RELAY"].flatMap(RelayProject.parse)
+            let historyEvent = historyRelay?.eventID ?? (groupName == nil ? "333" : event)
+            if let groupName {
+                groups.append(SolveGroup(id: SolveGroup.initialID(for: historyEvent), event: historyEvent, name: groupName, isDefault: true))
+            }
             solves = (0..<12).reversed().map { index in
-                Solve(seconds: 24.82 - Double(index) * 0.53, event: "333", scramble: "R U",
+                Solve(seconds: 24.82 - Double(index) * 0.53, event: historyEvent, scramble: "R U",
                       date: Date(timeIntervalSinceReferenceDate: Double(index)))
             }
         }
@@ -658,6 +712,11 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+        let environment = ProcessInfo.processInfo.environment
+        if environment["CUBEGIN_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)) != nil,
+           let relay = environment["CUBEGIN_UI_TEST_SELECTED_RELAY"].flatMap(RelayProject.parse) {
+            selectRelay(relay)
         }
 #endif
     }
@@ -684,6 +743,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         if previous.groups != current.groups {
             let previousDefault = groups.first { $0.event == event && $0.isDefault }?.id
             groups = current.groups
+            ensureRelayGroup()
             if selectedGroupID == previousDefault || !eventGroups.contains(where: { $0.id == selectedGroupID }) {
                 selectedGroupID = eventGroups.first(where: \.isDefault)?.id
             }
@@ -697,10 +757,16 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    private func ensureRelayGroup() {
+        guard selectedRelay != nil, eventGroups.isEmpty else { return }
+        groups.append(SolveGroup(id: SolveGroup.initialID(for: event), event: event, name: "", isDefault: true))
+    }
+
     func selectGroup(_ id: String) {
-        guard started == nil, eventGroups.contains(where: { $0.id == id }) else { return }
+        guard pendingRelay == nil, started == nil, eventGroups.contains(where: { $0.id == id }) else { return }
         cancelPress()
         selectedGroupID = id
+        if let selectedRelay { defaults.set(id, forKey: "relay.lastGroup." + selectedRelay.key) }
         lastSolveID = nil
     }
 
@@ -816,14 +882,16 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     func refresh(_ trigger: ScrambleRefreshTrigger = .projectChange) {
-        guard started == nil else { return }
+        guard started == nil, pendingRelay == nil else { return }
         if deferredCloudApply { requestCloudSync() }
         let start = AppTelemetry.performanceStart()
         let event = self.event
         let projectChanged = selectionEvent.map { $0 != event } ?? false
         let trigger = selectionEvent == nil && trigger == .projectChange ? .initial : trigger
         if selectionEvent != event {
-            selectedGroupID = eventGroups.first(where: { $0.isDefault })?.id
+            ensureRelayGroup()
+            let remembered = selectedRelay.flatMap { defaults.string(forKey: "relay.lastGroup." + $0.key) }
+            selectedGroupID = eventGroups.first { $0.id == remembered }?.id ?? eventGroups.first(where: \.isDefault)?.id
             selectionEvent = event
         }
         if let lastSolve, lastSolve.event != event {
@@ -832,6 +900,19 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         cancelPress()
         endInspection()
         generationTask?.cancel()
+        if let selectedRelay {
+            if trigger.usesPrefetch {
+                relayScrambles?.cancel()
+                relayScrambles = nextRelay ?? makeRelayBatch(selectedRelay)
+                nextRelay = nil
+            }
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            nextScramble = nil
+            scramble = nil
+            busy = false
+            return
+        }
         let prefetched = trigger.usesPrefetch ? prefetchTask : nil
         if !trigger.usesPrefetch { prefetchTask?.cancel() }
         prefetchTask = nil
@@ -881,6 +962,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
 
     private func start(at instant: ContinuousClock.Instant) {
         lastSolveID = nil
+        if let selectedRelay, nextRelay == nil { nextRelay = makeRelayBatch(selectedRelay) }
         inspectionPenalty = inspectionStarted.map { Self.penalty(forInspection: $0.duration(to: instant)) } ?? nil
         endInspection()
 #if DEBUG
@@ -909,7 +991,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             stop()
             return
         }
-        guard !usesManualEntry, heldInput == nil, scramble != nil, !busy else { return }
+        guard !usesManualEntry, heldInput == nil, canStart else { return }
         heldInput = input
         let bypassesHoldDelay = usesInspection || inspectionStarted != nil
         let configuredDelay = bypassesHoldDelay ? .zero : Duration.milliseconds(min(20, max(0, delayTenths)) * 100)
@@ -939,7 +1021,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         let deadline = readyAt
         let instant = now()
         cancelPress()
-        guard !usesManualEntry, scramble != nil, !busy else { return }
+        guard !usesManualEntry, canStart else { return }
         guard let deadline, instant >= deadline else { return }
         if usesInspection, inspectionStarted == nil {
             beginInspection(at: instant)
@@ -969,7 +1051,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     func activateAccessibleTimer() {
         if started != nil {
             stop()
-        } else if !usesManualEntry, scramble != nil, !busy {
+        } else if !usesManualEntry, canStart {
             cancelPress()
             let instant = now()
             if usesInspection, inspectionStarted == nil {
@@ -985,6 +1067,10 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         let duration = start.duration(to: now())
         let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
         started = nil
+        if relayScrambles != nil {
+            queueRelay(seconds: seconds, penalty: inspectionPenalty, method: .timer)
+            return
+        }
         withLatestResults {
             let solve = Solve(seconds: seconds, event: event, scramble: scramble?.algorithm ?? "",
                               penalty: inspectionPenalty, groupID: currentGroup?.id)
@@ -995,15 +1081,16 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     func manualSolveContext() -> ManualSolveContext? {
-        guard allowsIdleActions, let scramble else { return nil }
-        return ManualSolveContext(event: event, scramble: scramble.algorithm, groupID: currentGroup?.id)
+        guard allowsIdleActions, canStart else { return nil }
+        return ManualSolveContext(event: event, scramble: scramble?.algorithm ?? "", groupID: currentGroup?.id,
+                                  relayID: relayScrambles?.id)
     }
 
     func saveManualSolve(milliseconds: Int?, penalty: SolvePenalty?, context: ManualSolveContext) -> String? {
         withLatestResults {
             let language = AppLanguage.saved
             guard let current = manualSolveContext(),
-                  context.event == current.event, context.scramble == current.scramble, context.groupID == current.groupID else {
+                  context.relayID == current.relayID, context.event == current.event, context.scramble == current.scramble, context.groupID == current.groupID else {
                 return language.text("当前打乱或分组已变更，请重新打开录入窗口。",
                                      "The scramble or group changed. Reopen the entry form.")
             }
@@ -1011,6 +1098,10 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
                   penalty == .dnf || milliseconds > 0,
                   (0...ManualSolveTime.maximumMilliseconds).contains(milliseconds) else {
                 return language.text("请输入有效用时。", "Enter a valid time.")
+            }
+            if relayScrambles != nil {
+                queueRelay(seconds: Double(milliseconds) / 1_000, penalty: penalty, method: .manual)
+                return nil
             }
             let solve = Solve(seconds: Double(milliseconds) / 1_000, event: context.event, scramble: context.scramble,
                               penalty: penalty, groupID: context.groupID)
@@ -1023,6 +1114,54 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             finishSolve(solve, saved: true, entryMethod: .manual)
             return nil
         }
+    }
+
+    private func queueRelay(seconds: Double, penalty: SolvePenalty?, method: SolveEntryMethod) {
+        pendingRelay = Solve(seconds: seconds, event: event, scramble: "", penalty: penalty, groupID: currentGroup?.id)
+        pendingEntryMethod = method
+        busy = true
+        retryRelaySave()
+    }
+
+    func retryRelaySave() {
+        guard let batch = relayScrambles, let pendingRelay else { return }
+        let isRetry = relaySaveError != nil
+        relaySaveError = nil
+        if let text = batch.savedText {
+            persistRelay(pendingRelay, text: text)
+            return
+        }
+        generationTask = Task { [weak self] in
+            let text = await batch.complete(retryFailures: isRetry)
+            guard let self, self.pendingRelay?.id == pendingRelay.id else { return }
+            guard let text else {
+                self.relaySaveError = AppLanguage.saved.text("部分打乱生成失败，成绩尚未保存。", "Some scrambles failed. Result not saved yet.")
+                return
+            }
+            self.persistRelay(pendingRelay, text: text)
+        }
+    }
+
+    private func persistRelay(_ pending: Solve, text: String) {
+        let solve = Solve(id: pending.id, seconds: pending.seconds, event: pending.event, scramble: text,
+                          date: pending.date, penalty: pending.penalty, groupID: pending.groupID)
+        withLatestResults {
+            guard save([solve] + solves, operation: .saveSolve) else {
+                relaySaveError = error ?? AppLanguage.saved.text("保存失败", "Save failed")
+                error = nil
+                return
+            }
+            pendingRelay = nil
+            if pendingEntryMethod == .timer { lastSavedTimedSolveID = solve.id }
+            finishSolve(solve, saved: true, entryMethod: pendingEntryMethod)
+        }
+    }
+
+    func discardPendingRelay() {
+        guard relaySaveError != nil else { return }
+        relaySaveError = nil
+        pendingRelay = nil
+        busy = false
     }
 
     private func finishSolve(_ solve: Solve, saved: Bool, entryMethod: SolveEntryMethod) {
@@ -1235,7 +1374,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     static func displayMilliseconds(_ time: Double) -> Int {
-        Int(min(35_999_999, (max(0, time) * 1_000).nextUp))
+        Int(min(Double(TimerDisplay.maximumMilliseconds), (max(0, time) * 1_000).nextUp))
     }
 }
 
@@ -1380,6 +1519,7 @@ enum ScrambleCatalog {
         }
     }
     static func title(_ id: String, in language: AppLanguage) -> String {
+        if let relay = RelayProject.from(eventID: id) { return relay.accessibilityTitle(in: language) }
         guard let choice = (standard + training).first(where: { $0.id == id }) else { return id }
         let group = choice.group(in: language)
         let title = choice.title(in: language)

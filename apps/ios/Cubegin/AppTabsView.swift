@@ -324,6 +324,29 @@ struct AppTabsView: View {
                 tabs(sideNavigationInset: nil)
             }
         }
+        .disabled(model.pendingRelay != nil)
+        .overlay {
+            if let pending = model.pendingRelay {
+                VStack(spacing: 12) {
+                    Text(pending.resultText).font(.title.monospacedDigit())
+                    if let message = model.relaySaveError {
+                        Text(message)
+                        Button(language.text("重试", "Retry")) { model.retryRelaySave() }
+                            .buttonStyle(.borderedProminent)
+                        Button(language.text("放弃本次成绩", "Discard result"), role: .destructive) {
+                            model.discardPendingRelay()
+                        }
+                    } else {
+                        ProgressView(language.text("正在保存成绩…", "Saving result…"))
+                    }
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black.opacity(0.15))
+            }
+        }
         .task(id: model.event) {
             model.refresh()
         }
@@ -457,6 +480,7 @@ struct AppTabsView: View {
                             listReset: resultsListReset, usesSideNavigation: usesSideNavigation,
                             isReviewContextActive: { isActive && selection == .results && !showsTimingLayout },
                             contentInsets: isSelectingResults ? nil : contentInsets,
+                            hasCoverStatusColumn: isDuoOuterDisplay && !usesSideNavigation,
                             showsResultsList: visibleResultsPage == .solves,
                             showsStatistics: visibleResultsPage == .statistics,
                             isMounted: mountedTabs.contains(.results),
@@ -835,6 +859,7 @@ private struct ResultsView: View {
     let usesSideNavigation: Bool
     let isReviewContextActive: () -> Bool
     let contentInsets: LandscapeContentInsets?
+    let hasCoverStatusColumn: Bool
     let showsResultsList: Bool
     let showsStatistics: Bool
     let isMounted: Bool
@@ -1062,10 +1087,22 @@ private struct ResultsView: View {
                         }
                         .sharedBackgroundVisibility(.hidden)
                     }
-                    if !usesTopNavigation && canShareStatistics {
+                    if canShareStatistics {
                         ToolbarItem(placement: .topBarTrailing) { statisticsShareButton }
                     }
                 }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if hasCoverStatusColumn, canShareStatistics, detailPath.isEmpty {
+                statisticsShareButton
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    // Keep the button below the cover camera and status indicators, on the rail centerline.
+                    .frame(width: 96, height: 44)
+                    .padding(.top, 168)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .ignoresSafeArea(.container, edges: .trailing)
             }
         }
         .overlay(alignment: .bottom) {
@@ -1262,7 +1299,6 @@ private struct ResultsView: View {
                         projectPicker.frame(maxWidth: .infinity)
                     }
                     viewPicker.frame(maxWidth: .infinity, alignment: .trailing)
-                    if canShareStatistics { statisticsShareButton }
                 }
                 .frame(minHeight: 44)
             } else {
@@ -1281,7 +1317,11 @@ private struct ResultsView: View {
         HStack {
             projectPicker
             Spacer(minLength: 0)
-            if canShareStatistics { statisticsShareButton }
+            if canShareStatistics && !hasCoverStatusColumn {
+                statisticsShareButton
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
         }
         .frame(height: 44)
     }
@@ -1299,8 +1339,6 @@ private struct ResultsView: View {
             NavigationIcons.circularShareLabel
         }
         .tint(.primary)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
         .accessibilityLabel(language.text("分享统计", "Share statistics"))
         .accessibilityIdentifier("statistics.share")
     }
@@ -2123,6 +2161,8 @@ private struct SolveDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @State private var confirmsDelete = false
+    @State private var relayHistory: RelayScrambles?
+    @State private var showsRelayHistory = false
     @State private var sharesSolve = false
     @State private var svg: String?
     @State private var diagramError: String?
@@ -2154,24 +2194,33 @@ private struct SolveDetailsView: View {
                     groupPicker(solve)
                     LabeledContent(language.text("日期", "Date"), value: solve.date.formatted(.dateTime.year().month().day().hour().minute().second().locale(locale)))
                 }
-                Section {
-                    Text(solve.scramble)
-                        .accessibilityIdentifier("solve-detail.scramble")
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                    ZStack {
-                        if let svg {
-                            SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center)
-                                .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
-                                .accessibilityIdentifier("solve-detail.diagram")
-                        } else if let diagramError {
-                            Text(diagramError).font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            ProgressView()
-                        }
+                if RelayProject.from(eventID: solve.event) != nil {
+                    if relayHistory != nil {
+                        Button(language.text("查看打乱", "Scrambles")) { showsRelayHistory = true }
+                            .accessibilityIdentifier("solve-detail.relay-scrambles")
+                    } else {
+                        Text(solve.scramble).textSelection(.enabled)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 220)
+                } else {
+                    Section {
+                        Text(solve.scramble)
+                            .accessibilityIdentifier("solve-detail.scramble")
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                        ZStack {
+                            if let svg {
+                                SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center)
+                                    .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
+                                    .accessibilityIdentifier("solve-detail.diagram")
+                            } else if let diagramError {
+                                Text(diagramError).font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                ProgressView()
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 220)
+                    }
                 }
             }
         }
@@ -2199,6 +2248,9 @@ private struct SolveDetailsView: View {
                 .accessibilityLabel(language.text("删除这条成绩", "Delete this solve"))
             }
         }
+        .sheet(isPresented: $showsRelayHistory) {
+            if let relayHistory { RelayScrambleSheet(batch: relayHistory) }
+        }
         .sheet(isPresented: $sharesSolve) {
             if let solve {
                 SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
@@ -2214,6 +2266,10 @@ private struct SolveDetailsView: View {
         }
         .task(id: solveID) {
             guard let solve else { return }
+            if RelayProject.from(eventID: solve.event) != nil {
+                relayHistory = RelayScrambles(solve: solve)
+                return
+            }
             do {
                 let diagram = try await Engine.diagram(event: solve.event, algorithm: solve.scramble)
                 guard !Task.isCancelled else { return }
@@ -2279,7 +2335,7 @@ private struct SolveDetailsView: View {
 }
 
 // Keep the colored circle compact inside the native swipe control hit region.
-@MainActor private enum GroupSwipeIcons {
+@MainActor enum GroupSwipeIcons {
     static let standaloneDelete = icon("trash", color: .systemRed, horizontalOffset: 0)
     static let edit = icon("pencil", color: .systemBlue, horizontalOffset: 0)
     static let pairedEdit = icon("pencil", color: .systemBlue, horizontalOffset: 8)

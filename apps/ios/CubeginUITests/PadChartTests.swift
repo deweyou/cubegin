@@ -4,6 +4,18 @@ import XCTest
 final class PadChartTests: XCTestCase {
     @MainActor
     func testPadTopBarKeepsLongTrainingProjectAccessible() throws {
+        try checkLongTrainingProject(groupName: "4x4x4 Yau/Hoya", id: "444.hoya.rldx_centers",
+                                     title: "RLDX center solved", minimumWidth: 198)
+    }
+
+    @MainActor
+    func testPadTopBarKeepsMegaminxTrainingProjectAccessible() throws {
+        try checkLongTrainingProject(groupName: "Megaminx", id: "minx.lsll",
+                                     title: "last slot + last layer", minimumWidth: 195)
+    }
+
+    @MainActor
+    private func checkLongTrainingProject(groupName: String, id: String, title: String, minimumWidth: CGFloat) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -42,35 +54,37 @@ final class PadChartTests: XCTestCase {
         let training = app.buttons["event.mode.training"]
         XCTAssertTrue(training.waitForExistence(timeout: 5))
         training.tap()
-        let group = app.buttons["4x4x4 Yau/Hoya"]
+        let group = app.buttons[groupName]
         let start = training.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: 0, dy: 228))
         let end = start.withOffset(CGVector(dx: 0, dy: -160))
-        for _ in 0..<8 where !group.isHittable {
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        func reveal(_ row: XCUIElement) {
+            // A clipped row at the bottom of the popover can still report isHittable.
+            let tapLimit = training.frame.midY + 320
+            for _ in 0..<8 {
+                if row.exists && row.isHittable && row.frame.midY <= tapLimit { return }
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTFail("Could not reveal " + row.description)
         }
-        XCTAssertTrue(group.isHittable)
+        reveal(group)
         group.tap()
-        let choice = app.buttons["event.choice.444.hoya.rldx_centers"]
-        for _ in 0..<8 where !choice.isHittable {
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
-        XCTAssertTrue(choice.isHittable)
+        let choice = app.buttons["event.choice." + id]
+        reveal(choice)
         choice.tap()
         XCTAssertTrue(project.wait(for: \.isEnabled, toEqual: true, timeout: 60))
-        XCTAssertEqual(project.value as? String, "4x4x4 Yau/Hoya · RLDX center solved")
+        XCTAssertEqual(project.value as? String, groupName + " · " + title)
         XCTAssertTrue(project.isHittable)
         XCTAssertEqual(project.frame.midY, home.frame.midY, accuracy: 8)
         XCTAssertLessThanOrEqual(project.frame.maxX + 16, home.frame.minX)
         if window.origin == .zero && window.width >= 834 {
-            // The widest project button measures 198.5pt at default text size.
-            XCTAssertGreaterThanOrEqual(project.frame.width, 198)
+            XCTAssertGreaterThanOrEqual(project.frame.width, minimumWidth)
         }
         if (689...705).contains(window.width) {
             XCTAssertGreaterThan(project.frame.width, 80)
-            XCTAssertLessThan(project.frame.width, 198)
+            XCTAssertLessThan(project.frame.width, minimumWidth)
         }
-        attachScreenshot("iPad top bar long training project")
+        attachScreenshot("iPad top bar " + id)
         project.tap()
         XCTAssertTrue(training.waitForExistence(timeout: 5))
         XCTAssertTrue(training.isSelected)

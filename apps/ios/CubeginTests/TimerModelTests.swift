@@ -801,19 +801,200 @@ struct TimerModelTests {
     func manualTimeUsesLeftAlignedDigitsAndValidatesSeconds() {
         #expect(ManualSolveTime("0012345").milliseconds == 12_345)
         #expect(ManualSolveTime("01:02.345").milliseconds == 62_345)
-        #expect(ManualSolveTime("99:59.999").milliseconds == ManualSolveTime.maximumMilliseconds)
+        #expect(ManualSolveTime("9:59:59.999").milliseconds == ManualSolveTime.maximumMilliseconds)
+        #expect(ManualSolveTime("1:00:00.000").milliseconds == 3_600_000)
+        #expect(ManualSolveTime("60:00.000").milliseconds == nil)
         #expect(ManualSolveTime("0060").milliseconds == nil)
         #expect(ManualSolveTime("0012").milliseconds == 12_000)
-        #expect(ManualSolveTime("00123").displayedDigits == "0012300")
+        #expect(ManualSolveTime("00123").displayedDigits == "00012300")
         #expect(ManualSolveTime("").milliseconds == 0)
         #expect(ManualSolveTime("1").milliseconds == 600_000)
         var edited = ManualSolveTime("0012345")
-        #expect(edited.insert("9", at: 5) == 6)
-        #expect(edited.displayedDigits == "0012395")
-        edited.clearDigit(at: 5)
-        #expect(edited.displayedDigits == "0012305")
+        #expect(edited.insert("9", at: 6) == 7)
+        #expect(edited.displayedDigits == "00012395")
+        edited.clearDigit(at: 6)
+        #expect(edited.displayedDigits == "00012305")
         #expect(TimerDisplay.wholeSeconds(.milliseconds(59_999)) == "59")
         #expect(TimerDisplay.wholeSeconds(.seconds(60)) == "1:00")
+    }
+
+    @Test func relayScrambleLayoutUsesContentWidth() {
+        let phone = RelayScrambleSheet.RowMetrics(width: 362)
+        #expect(phone.textWidth == 362)
+        #expect(phone.diagramWidth == 198)
+        #expect(!RelayScrambleSheet.RowMetrics(width: 499).horizontal)
+        let boundary = RelayScrambleSheet.RowMetrics(width: 500)
+        #expect(boundary.horizontal)
+        #expect(boundary.diagramWidth == 200)
+        #expect(boundary.textWidth == 280)
+        #expect(RelayScrambleSheet.RowMetrics(width: 720).diagramWidth == 240)
+    }
+
+    @Test func megaminxRelayReservesRoomForTheLongestRow() {
+        let row = String(repeating: "R++ D-- ", count: 5) + "U'"
+        for width: CGFloat in [362, 500, 540, 710] {
+            let metrics = RelayScrambleSheet.RowMetrics(width: width, isMegaminx: true)
+            let size = AppTypography.scrambleFontSize(for: row, preferredSize: 14, width: metrics.textWidth)
+            #expect(size >= 13)
+            let font = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            #expect((row as NSString).size(withAttributes: [.font: font]).width <= metrics.textWidth)
+            if metrics.horizontal {
+                #expect(metrics.textWidth + metrics.diagramWidth + RelayScrambleSheet.RowMetrics.columnSpacing == width)
+            }
+        }
+    }
+
+    @Test func relayFormulaWrapsBetweenMoves() {
+        let formula = "R++ D-- R++ D++ U'\nR-- D++ U"
+        #expect(RelayScrambleSheet.wrappedFormula(formula, columns: 10) == "R++ D--\nR++ D++ U'\nR-- D++ U")
+        #expect(RelayScrambleSheet.wrappedFormula(formula, columns: 50) == formula)
+    }
+
+    @Test func relayScrambleBatch() async throws {
+        let range = RelayScrambles(project: .interval(2, 7), generate: { $0 })
+        #expect((0..<range.count).map(range.event) == ["222", "333", "444", "555", "666", "777"])
+        let batch = RelayScrambles(project: .repeated("333.lsll", 100), generate: { $0 })
+        batch.prioritize(99)
+        await batch.preload().value
+        #expect(batch.algorithms[99] == "333.lsll")
+        #expect(batch.algorithms.count == 100)
+    }
+
+    @Test func relayTimesWithoutOpeningAndPersistsAllScrambles() async throws {
+        try await withFixture { fixture in
+            var clock = ContinuousClock.now
+            let model = fixture.model(now: { clock })
+            model.selectRelay(.repeated("333", 100))
+            let batch = try #require(model.relayScrambles)
+            #expect(batch.algorithms.isEmpty)
+            model.press(.touch, delayTenths: 0)
+            model.release(.touch)
+            #expect(model.started != nil)
+            clock = clock.advanced(by: .seconds(3_620))
+            model.press(.touch, delayTenths: 0)
+            #expect(model.pendingRelay?.seconds == 3_620)
+            model.activateAccessibleTimer()
+            #expect(model.started == nil)
+            try await waitUntil { model.lastSolve != nil }
+            let solve = try #require(fixture.model().solves.first)
+            #expect(solve.seconds == 3_620)
+            #expect(solve.groupID == model.currentGroup?.id)
+            let history = try #require(RelayScrambles(solve: solve))
+            #expect(history.algorithms.count == 100)
+            #expect(history.algorithms == batch.algorithms)
+            let next = try #require(model.relayScrambles)
+            #expect(next !== batch)
+            try await waitUntil { next.algorithms.count == 100 }
+            model.togglePenalty(.plusTwo)
+            #expect(model.relayScrambles === next)
+        }
+    }
+
+    @Test func relayUsesBaseInspectionAndKeepsBatchOnInterruption() async throws {
+        try await withFixture { fixture in
+            let model = fixture.model()
+            fixture.defaults.set(true, forKey: TimerModel.inspectionKey)
+            model.mode = .training
+            model.selectRelay(.interval(2, 7))
+            let batch = model.relayScrambles
+            model.activateAccessibleTimer()
+            #expect(model.inspectionStarted != nil)
+            model.activateAccessibleTimer()
+            #expect(model.started != nil)
+            model.interrupt()
+            #expect(model.relayScrambles === batch)
+            #expect(model.solves.isEmpty)
+            model.mode = .standard
+            model.selectRelay(.repeated("333.lsll", 5))
+            #expect(!model.usesInspection)
+            fixture.defaults.set(true, forKey: TimerModel.trainingInspectionKey)
+            #expect(model.usesInspection)
+            for blind in ["333bld", "444bld", "555bld"] {
+                model.selectRelay(.repeated(blind, 3))
+                #expect(!model.usesInspection)
+            }
+        }
+    }
+
+    @Test func relayManualSaveRetriesOnlyFailedRows() async throws {
+        actor Generator {
+            var attempts = 0
+            func generate(_ event: String) throws -> String {
+                if event == "333" {
+                    attempts += 1
+                    if attempts == 1 { throw CancellationError() }
+                }
+                return event + "\nU'"
+            }
+        }
+        try await withFixture { fixture in
+            let generator = Generator()
+            let model = TimerModel(storage: fixture.storage, defaults: fixture.defaults,
+                                   generateRelayAlgorithm: { try await generator.generate($0) })
+            model.selectRelay(.interval(2, 4))
+            let context = try #require(model.manualSolveContext())
+            #expect(model.saveManualSolve(milliseconds: 35_999_999, penalty: nil, context: context) == nil)
+            try await waitUntil { model.relaySaveError != nil }
+            #expect(model.solves.isEmpty)
+            let id = model.pendingRelay?.id
+            model.retryRelaySave()
+            try await waitUntil { model.lastSolve != nil }
+            #expect(model.lastSolve?.id == id)
+            #expect(model.lastSolve?.resultText == "9:59:59.999")
+            #expect(model.lastSolve?.scramble == "222\nU'\n\n333\nU'\n\n444\nU'")
+            #expect(model.saveManualSolve(milliseconds: 10, penalty: nil, context: context) != nil)
+        }
+    }
+
+    @Test func relaySummaryFollowsCurrentGroup() async throws {
+        try await withFixture { fixture in
+            let relay = RelayProject.interval(2, 7)
+            let solve = Solve(seconds: 120, event: relay.eventID, scramble: "R U")
+            try JSONEncoder().encode([solve]).write(to: fixture.legacyStorage)
+            let model = fixture.model()
+            model.selectRelay(relay)
+            let original = try #require(model.currentGroup)
+            #expect(model.hasSolvesInCurrentGroup)
+            #expect(model.saveGroup(name: "Empty", isDefault: false))
+            #expect(!model.hasSolvesInCurrentGroup)
+            model.selectGroup(original.id)
+            #expect(model.hasSolvesInCurrentGroup)
+        }
+    }
+
+    @Test func relayGroupSelection() async throws {
+        try await withFixture { fixture in
+            let model = fixture.model()
+            model.refresh()
+            try await waitForGeneration(model)
+            try await waitForPrefetch(model)
+            let standard = model.currentGroup
+            let relay = RelayProject.repeated("333", 5)
+            model.selectRelay(relay)
+            #expect(model.scramble == nil && model.nextScramble == nil && !model.busy)
+            #expect(model.currentGroup?.event == relay.eventID)
+            #expect(model.saveGroup(name: "Practice", isDefault: false))
+            let practice = try #require(model.currentGroup)
+            for other in [RelayProject.repeated("333", 10), .interval(2, 7), .repeated("333.lsll", 5)] {
+                model.selectRelay(other)
+                #expect(model.eventGroups.count == 1)
+                #expect(model.currentGroup?.event == other.eventID)
+            }
+            model.selectRelay(relay)
+            #expect(model.currentGroup?.id == practice.id)
+            model.eventSelection = model.standardEvent
+            model.refresh()
+            try await waitForGeneration(model)
+            #expect(model.currentGroup?.id == standard?.id)
+            #expect(model.scramble != nil)
+            let reopened = fixture.model()
+            reopened.selectRelay(relay)
+            #expect(reopened.currentGroup?.id == practice.id)
+            #expect(reopened.deleteGroup(practice.id))
+            reopened.selectRelay(.interval(2, 7))
+            reopened.selectRelay(relay)
+            #expect(reopened.currentGroup?.isDefault == true)
+        }
     }
 
     @Test
@@ -1657,7 +1838,9 @@ struct TimerModelTests {
         @MainActor func model(now: @escaping () -> ContinuousClock.Instant = { .now },
                              recordProductEvent: @escaping @MainActor (ProductEvent) -> Void = { _ in }) -> TimerModel {
             let generator = ScrambleGenerator()
-            return TimerModel(storage: storage, defaults: defaults, now: now, recordProductEvent: recordProductEvent, generateScramble: { event in
+            return TimerModel(storage: storage, defaults: defaults, now: now, recordProductEvent: recordProductEvent, generateRelayAlgorithm: { event in
+                await generator.generate(event).algorithm
+            }, generateScramble: { event in
                 await generator.generate(event)
             })
         }
@@ -1669,6 +1852,57 @@ struct TimerModelTests {
         func generate(_ event: String) -> Scramble {
             count += 1
             return Scramble(algorithm: "\(event):\(count)", svg: "<svg id=\"\(count)\"/>")
+        }
+    }
+}
+
+@MainActor
+struct RelayProjectTests {
+    @Test func relayTrainingNamesFollowPickerLabels() {
+        for language in AppLanguage.allCases {
+            for choice in ScrambleCatalog.training {
+                let project = RelayProject.repeated(choice.id, 5)
+                let short = ScrambleCatalog.trainingSelectionTitle(choice.id, in: language)
+                #expect(project.title(in: language, includeCount: false) == short)
+                #expect(project.accessibilityTitle(in: language) == ScrambleCatalog.title(choice.id, in: language) + " × 5")
+            }
+        }
+        #expect(RelayProject.repeated("333.subset.ru", 5).title(in: .chinese, includeCount: true) == "R,U × 5")
+        #expect(RelayProject.eventTitle("444.hoya.rldx_centers", in: .english, showsIcon: false) == "4x4x4 · RLDX center solved")
+        #expect(RelayProject.eventTitle("444.edge_pairing", in: .english, showsIcon: false) == "4x4x4 edges")
+        #expect(RelayProject.eventTitle("minx.pll", in: .chinese, showsIcon: false) == "五魔方 · PLL")
+        #expect(RelayProject.eventTitle("333.pll", in: .chinese, showsIcon: false) == "3x3x3 · PLL")
+        #expect(RelayProject.eventTitle("333", in: .chinese, showsIcon: true) == "三阶速拧")
+    }
+
+    @Test func repetitionLimitsPreserveExistingProjects() {
+        #expect(!RelayProject.repetitionRange.contains(1))
+        #expect(RelayProject.repetitionRange.contains(2))
+        #expect(RelayProject.repetitionRange.contains(100))
+        #expect(!RelayProject.repetitionRange.contains(101))
+        #expect(RelayProject.parse("repeat:333:101") == .repeated("333", 101))
+    }
+
+    @Test func repetitionBadgeFitsUpToThreeDigits() {
+        #expect(RelayProject.interval(2, 7).badgeCount == nil)
+        #expect(RelayProject.repeated("333", 999).badgeCount == 999)
+        #expect(RelayProject.repeated("333", 1000).badgeCount == nil)
+    }
+
+    @Test func allIntervalsAndEligibleEventsRoundTrip() {
+        for start in 2...6 {
+            for end in (start + 1)...7 {
+                let project = RelayProject.interval(start, end)
+                #expect(RelayProject.parse(project.key) == project)
+            }
+        }
+        for choice in ScrambleCatalog.standard + ScrambleCatalog.training {
+            let project = RelayProject.repeated(choice.id, 12)
+            #expect(RelayProject.parse(project.key) == project)
+        }
+        for invalid in ["range:1:3", "range:4:4", "range:5:3", "range:5:8", "repeat:333:1",
+                        "repeat:333mbf:5", "repeat:333fm:5", "repeat:unknown:3", ""] {
+            #expect(RelayProject.parse(invalid) == nil)
         }
     }
 }

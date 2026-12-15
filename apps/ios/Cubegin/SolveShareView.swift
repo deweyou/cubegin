@@ -328,7 +328,7 @@ struct SolveShareView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-            if let solve = singleSolve, !solve.scramble.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let solve = singleSolve, RelayProject.from(eventID: solve.event) == nil, !solve.scramble.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 visibilityButton(language.text("显示打乱", "Show scramble"), icon: NavigationIcons.shareScramble, isOn: $showsScramble)
                     .accessibilityIdentifier("solve-share.scramble")
             } else if supportsSolveList {
@@ -738,13 +738,14 @@ private struct StatisticsShareCard: View {
             }
             ShareCardFooter()
         }
+        .fixedSize(horizontal: false, vertical: true)
         .shareCardCanvas()
     }
 
     private var statisticsContent: some View {
         VStack(spacing: 14) {
             VStack(spacing: 12) {
-                ShareCardHeader(event: report.event, kind: report.group, language: language)
+                ShareCardHeader(event: report.event, kind: report.group, language: language, wrapsGroup: true)
                 Text(language.text("练习统计", "Practice statistics"))
                     .font(.subheadline.weight(.semibold))
             }
@@ -834,29 +835,61 @@ private struct ShareCardHeader: View {
     let event: String
     let kind: String
     let language: AppLanguage
+    var wrapsGroup = false
+
+    private var baseEvent: String { String(event.prefix { $0 != "." }) }
+
+    @ViewBuilder private var icon: some View {
+        if let relay = RelayProject.from(eventID: event) {
+            RelayProjectIcon(project: relay, badge: nil)
+                .frame(width: 28, height: 28)
+                .scaleEffect(0.5)
+                .frame(width: 14, height: 14)
+        } else {
+            Image("Event-\(baseEvent)")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+        }
+    }
 
     var body: some View {
-        let baseEvent = event.split(separator: ".", maxSplits: 1).first.map(String.init) ?? event
         let project = ScrambleCatalog.title(event, in: language)
         let training = ScrambleCatalog.training.first { $0.id == event }?.title(in: language)
         let base = ScrambleCatalog.title(baseEvent, in: language)
         let compactProject = training.map { "\(base) · \($0)" } ?? project
 
-        return HStack(spacing: 6) {
-            Image("Event-\(baseEvent)")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 14, height: 14)
-            ViewThatFits(in: .horizontal) {
-                Text("\(project) · \(kind)").fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                icon
                 Text("\(project) · \(kind)")
-                    .font(.caption2.weight(.medium))
-                    .fixedSize()
-                Text("\(compactProject) · \(kind)")
-                    .minimumScaleFactor(0.8)
             }
-            .font(.caption.weight(.medium))
+            .fixedSize()
+            if wrapsGroup {
+                VStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        icon
+                        ViewThatFits(in: .horizontal) {
+                            Text(project).fixedSize()
+                            Text(compactProject)
+                        }
+                    }
+                    Text(kind)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    icon
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(project) · \(kind)")
+                            .font(.caption2.weight(.medium))
+                            .fixedSize()
+                        Text("\(compactProject) · \(kind)")
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
         }
+        .font(.caption.weight(.medium))
         .foregroundStyle(.primary.opacity(0.7))
         .lineLimit(1)
         .frame(maxWidth: .infinity, minHeight: 18)

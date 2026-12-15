@@ -34,7 +34,7 @@ DCTimer 导入测试用合成备份验证逐组切换项目。首次打开、重
 
 彩纸从屏幕底部左右两角贴边喷出。每次庆祝在计时页底部居中显示一颗单行的系统玻璃胶囊。同一把刷新多项时按单次、Ao5、Ao12 排列在同一条提示中，提示淡入后再淡出。单次和首次成绩的庆祝动画应用在概要的 best 数值上，Ao5、Ao12 的动画应用在概要里对应的数字上。首次播放后，对应数字持续使用成绩列表的最佳成绩绿色，重播时保持绿色。更换最新成绩或判罚使某项纪录失效时，按当前成绩重新判断。普通 iPhone 竖屏的提示在底部导航上方预留 24 pt。Duo 半折竖屏时，提示浮在成绩概要和打乱图上方。概要和打乱图保留 8 pt 折痕边距，庆祝前后位置一致。彩纸从上半屏的底部两角喷出。动画期间仍可点按计时页控件。单测覆盖八种提示的中英文文案。UI 测试覆盖首次成绩、仅 Ao12、Ao5 与 Ao12 同时刷新，以及三项纪录合并成一条提示后的对齐和自动消失。开启系统「减少动态效果」后检查成绩保持静态。
 
-计时显示需覆盖实时、到秒和仅观察。检查 WCA 观察读数和停表后的三位小数，并确认切到手动后轻点计时区直接打开录入。手动录入覆盖分格从左到右输入、高亮当前格、点选改单格、非零时可提前保存、秒位校验、+2、空时间 DNF、取消和保存失败重试。只有保存成功才推进打乱。成绩详情的无惩罚、+2 和 DNF 始终单选。零秒 DNF 在详情及计时页均不可修改判罚。iPhone 竖屏录入时对照键盘弹出前后的截图，确认底部面板贴着键盘，背后的计时页保持原位。检查小窗口和横屏键盘弹出后，判罚和保存操作仍可到达。
+计时显示需覆盖实时、到秒和仅观察。检查 WCA 观察读数和停表后的三位小数，并确认切到手动后轻点计时区直接打开录入。手动录入覆盖分格从左到右输入、高亮当前格、点选改单格、非零时可提前保存、分钟和秒位校验、小时位、+2、空时间 DNF、取消和保存失败重试。只有保存成功才推进打乱。成绩详情的无惩罚、+2 和 DNF 始终单选。零秒 DNF 在详情及计时页均不可修改判罚。iPhone 竖屏录入时对照键盘弹出前后的截图，确认底部面板贴着键盘，背后的计时页保持原位。检查小窗口和横屏键盘弹出后，判罚和保存操作仍可到达。
 
 左右轻扫默认均为「无」，已保存的选项优先。界面用例从「设置 → 计时 → 手势」分别设置左右轻扫，重启后验证生成新打乱和单次手动录入。保存后仍可继续计时。删除快捷操作弹出确认框，确认后更新读数。选「无」时轻扫不执行操作。从按下到就绪后 150 毫秒这段时间内，横向为主且总位移超过 10 pt 会开始追踪轻扫。松手时，水平位移至少 44 pt、且大于垂直位移的 1.5 倍，才会按轻扫处理。在计时区域内未达到轻扫条件时，松手按原启动延迟判断是否起表。检查两阈值之间的左右短拖动、长按后的横向和向下移动，以及计时前和观察期间的上滑取消。先短横移再上滑到取消区，区内松手也应取消起表。
 
@@ -71,6 +71,8 @@ WCA 观察期间，按住或上滑取消时观察读数继续更新。
 Ao100 及以上只显示概要。同项目、分组和平均类型的当前最佳平均显示与单次 PB 相同的奖牌和彩纸。
 `testAverageShareMatchesDetailSolves` 核对 Ao5 和 Ao12 的成绩顺序、开关及 PB 标记，并检查已被超越的 Ao5。
 统计页右上角可以分享当前项目和分组。趋势和时间分布沿用图表的范围设置，趋势沿用平均线选择。
+统计分享图的项目名和分组名默认同行，放不下时分组名独占第二行，项目全名仍过长时使用短名。
+运行 `SolveFlowTests/testStatisticsShareWithLongNames` 核对长分组名预览，检查 iPad 全屏和约 691pt 浮窗的项目居中、右上角分享入口以及 Duo 外屏的分享位置。
 分享图在卡片区域下方、Cubegin 标识上方显示当前分组最新一条成绩的日期和时间。
 `testStatisticsShareShowsBothChartsAndTogglesThemIndependently` 核对概要、底部操作和两张图表的独立开关。
 `testMegaminxShareKeepsBottomControlsVisible` 核对五魔方长图在固定预览区内按比例显示，
@@ -142,7 +144,11 @@ CI 使用 arm64 macOS 和 Xcode 26.2。iOS Release 和模拟器测试构建复�
 Debug 构建传入 `--measure-picker` 可按默认动态字体逐项测量中英文项目按钮。
 结果写入模拟器 App 容器的 `Documents/picker-widths.json`，包含 220 条记录。
 `compactPicker` 和 `regularPicker` 包含选中态图标、训练文案、箭头及最小点击宽度。
-窗口控制区、工具栏系统留白和辅助公式图标占位需另计。分别在 iPad 全屏和约 697 pt 宽、仍显示顶部 Tab 的浮窗运行 `PadChartTests/testPadTopBarKeepsLongTrainingProjectAccessible`。用例选择默认字号下测得最宽的训练项目 `RLDX center solved`，检查项目与 Tab 的间距、可点按和完整可访问性名称。全屏检查完整标题，浮窗检查按钮留出部分标题宽度，并通过截图确认单行省略。
+窗口控制区、工具栏系统留白和辅助公式图标占位需另计。分别在 iPad 全屏和约 697 pt 宽、仍显示顶部 Tab 的浮窗运行 `PadChartTests/testPadTopBarKeepsLongTrainingProjectAccessible` 和 `PadChartTests/testPadTopBarKeepsMegaminxTrainingProjectAccessible`。两条用例分别选择四阶的 `RLDX center solved` 和五魔方的 `last slot + last layer`，检查项目与 Tab 的间距、可点按和完整可访问性名称。全屏检查完整标题，浮窗检查按钮留出部分标题宽度，并通过截图确认单行省略。
+
+在 iPhone 上运行 `SolveFlowTests/testRelaySwitch`，检查重复配置下的「切换」、列表选中状态和切回标准项目。通过隔离成绩检查有摘要的单项连拧使用右侧方形按钮。配合 `testRelayEntryPointsInChinese` 核对空分组的满宽按钮和数量，以及英文正阶与中文单项 ×100 的打乱入口、列表滚动、关闭重开后公式不变。用 `testMegaminxRelayScrambles` 核对五魔方横竖屏均保留七行、图文不重叠且单项隐藏项目名。用 `testRelayScrambleRotation` 对照 iPhone 和 iPad 横竖屏的同一组打乱，检查内容宽度低于 500pt 时图在下方，达到 500pt 时图在右侧，旋转不改变公式。用 `TimerModelTests/relayScrambleBatch` 验证正阶顺序、训练 ID 和整组预加载。用 `testRelayTimingAndHistoryWithoutOpeningScrambles` 验证三阶 ×100 不打开列表直接起停表，保存后从成绩详情打开整组打乱和图。用 `testRelayManualEntryAtDisplayLimit` 核对正阶连拧手动录入 `9:59:59.999`。用 `TimerModelTests/relayGroupSelection` 验证不同连拧的分组隔离和再次进入时的分组恢复。
+
+在 iPhone 上运行 `SolveFlowTests/testRelayLongTrainingLabels`，检查中英文连拧列表中这两个项目和三阶 CFOP 的同名英文项目。核对默认字号下的单行短名、次数角标和底部按钮，确认旁白标签包含完整项目名称和次数。
 
 App 命令在 `apps/ios/` 执行。正式运行 scheme 是 CubeginApp。
 

@@ -168,20 +168,20 @@ enum Engine {
     }
 
     static func scramble(event: String) async throws -> Scramble {
+        let algorithm = try await algorithm(event: event)
+        return try await Scramble(algorithm: algorithm, svg: diagram(event: event, algorithm: algorithm))
+    }
+
+    static func algorithm(event: String) async throws -> String {
         try await Task.detached(priority: .userInitiated) {
 #if canImport(Cubegin)
             let seed = UInt32.random(in: .min ... .max)
-            let algorithm: String
             if event.contains(".") {
                 struct TrainingResult: Decodable { let algorithm: String }
                 let json = try generateTraining(id: event, seed: seed, optionsJson: "{}")
-                algorithm = try JSONDecoder().decode(TrainingResult.self, from: Data(json.utf8)).algorithm
-            } else {
-                algorithm = try generateEvent(event: event, seed: seed).algorithm
+                return try JSONDecoder().decode(TrainingResult.self, from: Data(json.utf8)).algorithm
             }
-            let baseEvent = String(event.split(separator: ".")[0])
-            let state = try evaluateEvent(event: baseEvent, algorithm: algorithm)
-            return Scramble(algorithm: algorithm, svg: state.svg)
+            return try generateEvent(event: event, seed: seed).algorithm
 #else
             throw EngineError.sdkMissing
 #endif

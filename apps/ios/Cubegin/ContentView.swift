@@ -42,9 +42,11 @@ struct ContentView: View {
     @State private var solveToShare: Solve?
     @State private var screenshotSharePrompt: (solveID: Solve.ID, receivedAt: ContinuousClock.Instant)?
     @State private var manualContext: ManualSolveContext?
+    @State private var showsRelayScrambles = false
     @State private var showsGenerating = false
     @State private var diagramResult: SVGView.RenderResult?
     private var isScrambleReady: Bool {
+        if model.relayScrambles != nil { return !model.busy }
         guard let id = model.scramble?.id else { return false }
         return !model.busy && diagramResult?.requestID == id
     }
@@ -78,7 +80,7 @@ struct ContentView: View {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
     }
     private var canUseTimerInput: Bool {
-        isTimerActive && !showsProjectList && assistScramble == nil && solveToDelete == nil
+        isTimerActive && !showsProjectList && !showsRelayScrambles && assistScramble == nil && solveToDelete == nil
             && manualContext == nil && solveToShare == nil
     }
     private var canUseTimerTouch: Bool {
@@ -207,6 +209,9 @@ struct ContentView: View {
             catch { return }
             guard !Task.isCancelled else { return }
             screenshotSharePrompt = nil
+        }
+        .sheet(isPresented: $showsRelayScrambles, onDismiss: resumeTimerInput) {
+            if let batch = model.relayScrambles { RelayScrambleSheet(batch: batch) }
         }
         .sheet(item: $solveToShare, onDismiss: resumeTimerInput) { solve in
             SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
@@ -453,6 +458,11 @@ struct ContentView: View {
         }
     }
 
+    private var expandedRelayCount: Int? {
+        guard let batch = model.relayScrambles, !model.hasSolvesInCurrentGroup else { return nil }
+        return batch.count
+    }
+
     private func foldedPortraitPage(frame: CGRect, timerFrame: CGRect, fold: CGRect) -> some View {
         let padding: CGFloat = 20
         let foldClearance: CGFloat = 8
@@ -471,19 +481,25 @@ struct ContentView: View {
                 currentScramble(width: width)
                     .frame(width: width, height: formulaHeight)
 
-                HStack(alignment: .bottom, spacing: footerSpacing) {
-                    Color.clear
-                        .frame(width: summaryWidth, height: footerHeight)
-                        .overlay(alignment: .bottomLeading) {
-                            TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration)
-                                .frame(width: summaryWidth, alignment: .leading)
+                Group {
+                    if let expandedRelayCount {
+                        RelayScrambleButton(expandedCount: expandedRelayCount) { showsRelayScrambles = true }
+                    } else {
+                        HStack(alignment: .bottom, spacing: footerSpacing) {
+                            Color.clear
+                                .frame(width: summaryWidth, height: footerHeight)
+                                .overlay(alignment: .bottomLeading) {
+                                    TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration)
+                                        .frame(width: summaryWidth, alignment: .leading)
+                                }
+                            scrambleDiagram()
+                                .frame(width: max(0, width - summaryWidth - footerSpacing), height: footerHeight)
                         }
-                    scrambleDiagram()
-                        .frame(width: max(0, width - summaryWidth - footerSpacing), height: footerHeight)
+                    }
                 }
                 .frame(width: width, height: footerHeight)
             }
-            .allowsHitTesting(false)
+            .allowsHitTesting(model.selectedRelay != nil)
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.03)) { content in
                 content
@@ -616,13 +632,13 @@ struct ContentView: View {
 
             HStack(spacing: columnSpacing) {
                 LandscapeScrambleLayout {
-                    if !showsTimingLayout {
+                    if !showsTimingLayout && model.selectedRelay == nil {
                         currentScramble(width: scrambleWidth, fontScale: 1.1)
                     }
                     scrambleDiagram(alignment: .center)
                         .frame(width: diagramWidth, height: diagramHeight)
                         .opacity(showsTimingLayout ? 0 : 1)
-                        .allowsHitTesting(false)
+                        .allowsHitTesting(model.selectedRelay != nil)
                         .accessibilityHidden(showsTimingLayout)
                 }
                 .frame(width: scrambleWidth, height: columnsHeight)
@@ -726,6 +742,9 @@ struct ContentView: View {
         )
         let recentRowHeight = max(compactRecentRowHeight,
                                   min(preferredRecentRowHeight, (availableRecentHalfHeight / recentColumnHalfRows).rounded(.down)))
+        // Center the idle digits between the project controls and the scramble button.
+        let relayLift = model.selectedRelay != nil && !showsTimingLayout && !isPad && height > width
+            ? (RelayScrambleButton.minimumSide + diagramBottomPadding - topClearance - controlsHeight) / 2 : 0
         let fitsRecentResults = (isPad || usesDuoWideLayout)
             && timerWidth - sideWidth >= longestTimerWidth(parts: longestTimeParts, fontSize: timerFontSize)
                 + 2 * timerHorizontalPadding
@@ -750,8 +769,16 @@ struct ContentView: View {
                 .frame(height: height, alignment: .top)
             }
 
-            HStack(alignment: .bottom, spacing: footerSpacing) {
-                if !showsTimingLayout && summaryHeight > 0 {
+            HStack(alignment: model.selectedRelay == nil ? .bottom : .center, spacing: footerSpacing) {
+                if let expandedRelayCount {
+                    RelayScrambleButton(expandedCount: expandedRelayCount) { showsRelayScrambles = true }
+                } else if model.selectedRelay != nil {
+                    TimerSummary(model: model, height: summaryHeight, scoreCelebration: scoreCelebration,
+                                 textSize: usesLargeSummary ? .large : .compact)
+                        .frame(width: summaryWidth, alignment: .leading)
+                    RelayScrambleButton { showsRelayScrambles = true }
+                        .frame(width: diagramWidth, alignment: .trailing)
+                } else if !showsTimingLayout && summaryHeight > 0 {
                     Color.clear
                         .frame(width: summaryWidth, height: summaryHeight)
                         .overlay(alignment: .bottomLeading) {
@@ -761,13 +788,16 @@ struct ContentView: View {
                                 .opacity(usesLargeSummary ? 0.8 : 1)
                         }
                 }
-                scrambleDiagram()
-                    .frame(width: diagramWidth, height: diagramHeight)
+                if model.selectedRelay == nil {
+                    standardDiagram()
+                        .frame(width: diagramWidth, height: diagramHeight)
+                }
             }
+            .frame(width: contentWidth, alignment: .trailing)
             .padding(.bottom, diagramBottomPadding)
             .frame(height: height, alignment: .bottom)
             .opacity(showsTimingLayout || diagramHeight == 0 ? 0 : 1)
-            .allowsHitTesting(false)
+            .allowsHitTesting(model.selectedRelay != nil)
             .accessibilityHidden(showsTimingLayout || diagramHeight == 0)
 
             if fitsRecentResults && !showsTimingLayout {
@@ -778,7 +808,7 @@ struct ContentView: View {
 
             timerDisplay(fontSize: timerFontSize, numberHeight: timerNumberHeight)
                 .frame(width: fitsRecentResults && !showsTimingLayout ? timerWidth - sideWidth : timerWidth)
-                .offset(x: timerFrame.midX - frame.midX, y: timerFrame.midY - frame.midY)
+                .offset(x: timerFrame.midX - frame.midX, y: timerFrame.midY - frame.midY - relayLift)
         }
         .frame(height: height)
         .overlay(alignment: .bottom) {
@@ -955,7 +985,7 @@ struct ContentView: View {
                     Text(language.text("生成中…", "Generating…"))
                         .foregroundStyle(.secondary)
                 }
-            } else {
+            } else if model.selectedRelay == nil {
                 scrambleFormula(width: width, fontScale: fontScale)
             }
         }
@@ -963,7 +993,17 @@ struct ContentView: View {
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { scrambleFrame = $0 }
     }
 
+    @ViewBuilder
     private func scrambleDiagram(alignment: SVGView.ContentAlignment = .bottomTrailing) -> some View {
+        if model.selectedRelay != nil {
+            RelayScrambleButton { showsRelayScrambles = true }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment == .center ? .center : .bottomTrailing)
+        } else {
+            standardDiagram(alignment: alignment)
+        }
+    }
+
+    private func standardDiagram(alignment: SVGView.ContentAlignment = .bottomTrailing) -> some View {
         let showsDiagram = isScrambleReady && diagramResult?.isDisplayed == true
         return SVGView(request: model.scramble.map(SVGView.Request.init),
                        nextRequest: model.nextScramble.map(SVGView.Request.init), alignment: alignment,
@@ -1233,7 +1273,8 @@ struct ContentView: View {
     }
 
     private func scrambleFormula(width: CGFloat, fontScale: CGFloat) -> some View {
-        let algorithm = model.scramble?.algorithm ?? language.text("准备你的下一次挑战", "Ready for your next solve")
+        let placeholder = language.text("准备你的下一次挑战", "Ready for your next solve")
+        let algorithm = model.scramble?.algorithm ?? placeholder
         let preservesMegaminxRows = model.mode == .standard && model.event == "minx"
         let alignsMegaminxRows = preservesMegaminxRows && model.scramble != nil
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -2333,13 +2374,17 @@ struct EventPicker: View {
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
     var body: some View {
-        Self.projectButton(event: model.event, language: language, large: large, titleWidthLimit: titleWidthLimit,
+        Self.projectButton(event: model.event, relay: model.selectedRelay, language: language, large: large, titleWidthLimit: titleWidthLimit,
                            minimumTargetWidth: minimumTargetWidth, minimumTargetHeight: minimumTargetHeight) {
             guard !model.isPressing else { return }
             isPresented = true
         }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            EventSelectionPanel(selectedEvent: model.event, language: language, maximumPopoverHeight: maximumPopoverHeight) { mode, event in
+            EventSelectionPanel(selectedEvent: model.event, language: language, selectedRelay: model.selectedRelay,
+                                maximumPopoverHeight: maximumPopoverHeight, onRelaySelection: { project in
+                isPresented = false
+                model.selectRelay(project)
+            }) { mode, event in
                 isPresented = false
                 model.mode = mode
                 model.eventSelection = event
@@ -2347,29 +2392,37 @@ struct EventPicker: View {
         }
     }
 
-    static func projectButton(event: String, language: AppLanguage, large: Bool,
+    static func projectButton(event: String, relay: RelayProject? = nil, language: AppLanguage, large: Bool,
                               titleWidthLimit: CGFloat? = nil, minimumTargetWidth: CGFloat = minimumButtonWidth,
                               minimumTargetHeight: CGFloat = 44, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            projectMenuLabel(event: event, language: language, large: large, titleWidthLimit: titleWidthLimit)
+            projectMenuLabel(event: event, relay: relay, language: language, large: large, titleWidthLimit: titleWidthLimit)
                 .frame(minWidth: minimumTargetWidth, minHeight: minimumTargetHeight, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .controlSize(large ? .regular : .small)
         .accessibilityLabel(language.text("打乱项目", "Event"))
-        .accessibilityValue(ScrambleCatalog.title(event, in: language))
+        .accessibilityValue(relay?.accessibilityTitle(in: language) ?? ScrambleCatalog.title(event, in: language))
     }
 
-    private static func projectMenuLabel(event: String, language: AppLanguage, large: Bool, titleWidthLimit: CGFloat?) -> some View {
+    private static func projectMenuLabel(event: String, relay: RelayProject?, language: AppLanguage, large: Bool, titleWidthLimit: CGFloat?) -> some View {
         let iconID = String(event.prefix { $0 != "." })
         return HStack(spacing: 6) {
-            Image("Event-\(iconID)")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
-            if titleWidthLimit != 0, let title = ScrambleCatalog.trainingSelectionTitle(event, in: language) {
+            if let relay {
+                RelayProjectIcon(project: relay, badge: relay.badgeCount)
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
+            } else {
+                Image("Event-\(iconID)")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
+            }
+            let label = relay?.title(in: language, includeCount: relay?.badgeCount == nil)
+                ?? ScrambleCatalog.trainingSelectionTitle(event, in: language)
+            if titleWidthLimit != 0, let title = label {
                 Text(title)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -2392,20 +2445,28 @@ struct EventSelectionPanel: View {
     let standardTitle: String
     let onSelect: (ScrambleMode, String) -> Void
     private let selectedMode: ScrambleMode
-    @State private var browsingMode: ScrambleMode
+    let selectedRelay: RelayProject?
+    let onRelaySelection: ((RelayProject?) -> Void)?
+    let modePrefix: String
+    @State private var browsingMode: ScrambleMode?
     @State private var expandedTrainingGroups: Set<String>
 
-    init(selectedEvent: String?, language: AppLanguage, standardTitle: String? = nil,
+    init(selectedEvent: String?, language: AppLanguage, standardTitle: String? = nil, selectedRelay: RelayProject? = nil,
+         modePrefix: String = "event",
          maximumPopoverHeight: CGFloat = EventPicker.defaultPopoverHeight,
+         onRelaySelection: ((RelayProject?) -> Void)? = nil,
          onSelect: @escaping (ScrambleMode, String) -> Void) {
         self.selectedEvent = selectedEvent
+        self.selectedRelay = selectedRelay
+        self.onRelaySelection = onRelaySelection
+        self.modePrefix = modePrefix
         self.standardTitle = standardTitle ?? ScrambleMode.standard.title(in: language)
         self.language = language
         self.maximumPopoverHeight = maximumPopoverHeight
         self.onSelect = onSelect
         let training = ScrambleCatalog.training.first { $0.id == selectedEvent }
         selectedMode = training == nil ? .standard : .training
-        _browsingMode = State(initialValue: selectedMode)
+        _browsingMode = State(initialValue: selectedRelay == nil ? selectedMode : nil)
         _expandedTrainingGroups = State(initialValue: training.map { [$0.group(in: language)] } ?? [])
     }
 
@@ -2416,32 +2477,42 @@ struct EventSelectionPanel: View {
                     CapsuleSegmentButton(mode == .standard ? standardTitle : mode.title(in: language), isSelected: mode == browsingMode) {
                         browsingMode = mode
                     }
-                    .accessibilityIdentifier("event.mode.\(mode.rawValue)")
+                    .accessibilityIdentifier("\(modePrefix).mode.\(mode.rawValue)")
+                }
+                if onRelaySelection != nil {
+                    CapsuleSegmentButton(language.text("连拧", "Relay"), isSelected: browsingMode == nil) {
+                        browsingMode = nil
+                    }
+                    .accessibilityIdentifier("event.mode.relay")
                 }
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
-            ScrollViewReader { scroll in
-                List {
-                    if browsingMode == .standard {
-                        ForEach(ScrambleCatalog.standard, content: projectRow)
-                    } else {
-                        ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
-                            trainingGroupRow(group)
-                            if expandedTrainingGroups.contains(group) {
-                                ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
-                                    projectRow(choice)
-                                        .padding(.leading, 16)
+            if browsingMode == nil, let onRelaySelection {
+                RelayProjectList(language: language, selected: selectedRelay, onSelect: onRelaySelection)
+            } else {
+                ScrollViewReader { scroll in
+                    List {
+                        if browsingMode == .standard {
+                            ForEach(ScrambleCatalog.standard) { projectRow($0, mode: .standard) }
+                        } else {
+                            ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
+                                trainingGroupRow(group)
+                                if expandedTrainingGroups.contains(group) {
+                                    ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
+                                        projectRow(choice, mode: .training)
+                                            .padding(.leading, 16)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                .id(browsingMode)
-                .listStyle(.plain)
-                .onAppear {
-                    if browsingMode == selectedMode, let selectedEvent {
-                        scroll.scrollTo(selectedEvent, anchor: .center)
+                    .id(browsingMode)
+                    .listStyle(.plain)
+                    .onAppear {
+                        if browsingMode == selectedMode, let selectedEvent {
+                            scroll.scrollTo(selectedEvent, anchor: .center)
+                        }
                     }
                 }
             }
@@ -2476,9 +2547,9 @@ struct EventSelectionPanel: View {
         .accessibilityValue(isExpanded ? language.text("已展开", "Expanded") : language.text("已折叠", "Collapsed"))
     }
 
-    private func projectRow(_ choice: ScrambleChoice) -> some View {
+    private func projectRow(_ choice: ScrambleChoice, mode: ScrambleMode) -> some View {
         Button {
-            onSelect(browsingMode, choice.id)
+            onSelect(mode, choice.id)
         } label: {
             HStack {
                 Text(choice.title(in: language))
