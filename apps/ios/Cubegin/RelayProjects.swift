@@ -64,7 +64,7 @@ enum RelayProject: Hashable {
     func title(in language: AppLanguage, includeCount: Bool) -> String {
         switch self {
         case let .interval(start, end):
-            language.text("\(start)–\(end) 阶", "\(start)×\(start) – \(end)×\(end)")
+            language.text("%@–%@ 阶", "%1$@×%1$@ – %2$@×%2$@", "\(start)", "\(end)")
         case let .repeated(event, count):
             Self.eventTitle(event, in: language, showsIcon: true) + (includeCount ? " × \(count)" : "")
         }
@@ -386,7 +386,7 @@ private struct RelayRangePicker: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(language.text("\(size) 阶", "\(size)×\(size)"))
+                .accessibilityLabel(language.text("%@ 阶", "%1$@×%1$@", "\(size)"))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("relay.size.\(size)")
             }
@@ -566,7 +566,7 @@ struct RelayScrambleButton: View {
                         cubes
                         Text(title).font(.body.weight(.medium))
                         Spacer(minLength: 4)
-                        Text(language.text("\(expandedCount) 条", String(expandedCount)))
+                        Text(language.text("%@ 条", "%@", "\(expandedCount)"))
                             .foregroundStyle(.secondary)
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
@@ -591,7 +591,7 @@ struct RelayScrambleButton: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 25))
         .accessibilityLabel(title)
-        .accessibilityValue((expandedCount ?? multiBlindCount).map { language.text("\($0) 条", String($0)) } ?? "")
+        .accessibilityValue((expandedCount ?? multiBlindCount).map { language.text("%@ 条", "%@", "\($0)") } ?? "")
         .accessibilityIdentifier("timer.relay-scrambles")
     }
 }

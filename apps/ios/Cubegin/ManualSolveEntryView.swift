@@ -128,7 +128,7 @@ struct ManualSolveEntryView: View {
                         .overlay { cell.strokeBorder(index == activeIndex ? Color.accentColor : .clear, lineWidth: 2) }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(language.text("第 \(index + 1) 位", "Digit \(index + 1)"))
+                .accessibilityLabel(language.text("第 %@ 位", "Digit %@", "\(index + 1)"))
                 .accessibilityValue(String(digit ?? "0"))
                 .accessibilityAddTraits(index == activeIndex ? .isSelected : [])
                 .accessibilityIdentifier(index == 0 ? "manual-result.hour" : "manual-result.digit.\(index - 1)")

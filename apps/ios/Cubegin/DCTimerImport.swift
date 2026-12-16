@@ -278,8 +278,9 @@ struct ResultsImportView: View {
                     ))
                     .accessibilityIdentifier("settings.import.dctimerBrowseHelp")
                     Text(language.text(
-                        "打开「\(localFilesLocation)」下的 DCTimer²，选择 spdcube.sqlite。",
-                        "Open DCTimer² under \(localFilesLocation) and select spdcube.sqlite."
+                        "打开「%@」下的 DCTimer²，选择 spdcube.sqlite。",
+                        "Open DCTimer² under %@ and select spdcube.sqlite.",
+                        localFilesLocation
                     ))
                     .accessibilityIdentifier("settings.import.dctimerBackupPath")
                 }
@@ -335,8 +336,7 @@ struct ResultsImportView: View {
         .sheet(item: $plan, onDismiss: {
             if let count = importedCount {
                 noticeIcon = "checkmark.circle.fill"
-                notice = language.text("已导入 \(count.formatted()) 条成绩。",
-                                       count == 1 ? "Imported 1 result." : "Imported \(count.formatted()) results.")
+                notice = language.text("已导入 %@ 条成绩。", count == 1 ? "Imported %@ result." : "Imported %@ results.", count.formatted())
                 importedCount = nil
             }
         }) { plan in
@@ -347,8 +347,7 @@ struct ResultsImportView: View {
             Button(language.text("撤回", "Undo"), role: .destructive) {
                 if let count = model.undoLastImport() {
                     noticeIcon = "checkmark.circle.fill"
-                    notice = language.text("已移除 \(count.formatted()) 条成绩。",
-                                           count == 1 ? "Removed 1 result." : "Removed \(count.formatted()) results.")
+                    notice = language.text("已移除 %@ 条成绩。", count == 1 ? "Removed %@ result." : "Removed %@ results.", count.formatted())
                 } else {
                     noticeIcon = "exclamationmark.circle"
                     notice = model.error ?? language.text("无法撤回导入。", "Couldn’t undo the import.")
@@ -357,9 +356,8 @@ struct ResultsImportView: View {
             .accessibilityIdentifier("settings.import.confirmUndo")
         } message: {
             let count = model.lastImportCount
-            Text(language.text("将移除上次导入的 \(count.formatted()) 条成绩。",
-                               count == 1 ? "This will remove 1 result from the last import."
-                                   : "This will remove \(count.formatted()) results from the last import."))
+            Text(language.text("将移除上次导入的 %@ 条成绩。", count == 1 ? "This will remove %@ result from the last import."
+                                   : "This will remove %@ results from the last import.", count.formatted()))
         }
         .overlay(alignment: .bottom) {
             if let notice {
@@ -607,8 +605,7 @@ private struct DCTimerImportPreview: View {
                     Text(language.text("成绩概览", "Results summary"))
                 } footer: {
                     if converted > 0 {
-                        Text(language.text("已适配 \(converted.formatted()) 条魔表打乱。",
-                                           "Updated \(converted.formatted()) Clock scrambles for import."))
+                        Text(language.text("已适配 %@ 条魔表打乱。", "Updated %@ Clock scrambles for import.", converted.formatted()))
                     }
                 }
                 CardSection {
@@ -732,7 +729,7 @@ private struct DCTimerImportPreview: View {
                             } else if session.event == nil {
                                 Text(language.text("未匹配", "Unmatched"))
                             } else {
-                                Text(language.text("\(count.formatted()) 条", count == 1 ? "1 result" : "\(count.formatted()) results"))
+                                Text(language.text("%@ 条", count == 1 ? "%@ result" : "%@ results", count.formatted()))
                             }
                         }
                         .font(.footnote)
@@ -777,7 +774,7 @@ private struct DCTimerImportPreview: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel(language.text("\(name(for: session)) 的项目", "Event for \(name(for: session))"))
+        .accessibilityLabel(language.text("%@ 的项目", "Event for %@", name(for: session)))
         .accessibilityValue(title)
         .accessibilityIdentifier("dctimer.preview.event.\(session.id)")
         .popover(isPresented: Binding(
@@ -818,6 +815,6 @@ private struct DCTimerImportPreview: View {
     private func name(for session: DCTimerImportPlan.Session) -> String {
         if !session.name.isEmpty { return session.name }
         return session.id == 0 ? language.text("默认分组", "Default session")
-            : language.text("分组 \(session.id)", "Session \(session.id)")
+            : language.text("分组 %@", "Session %@", "\(session.id)")
     }
 }

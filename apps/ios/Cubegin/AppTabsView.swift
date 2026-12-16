@@ -1344,7 +1344,7 @@ private struct ResultsView: View {
     private var statisticsShareButton: some View {
         Button {
             statisticsToShare = StatisticsShareRequest(event: model.event,
-                                                        group: model.currentGroup?.displayName ?? "Default",
+                                                        group: language.groupName(model.currentGroup),
                                                         solves: displayedStatistics, filters: statisticsChartFilters)
         } label: {
             NavigationIcons.circularShareLabel
@@ -1399,7 +1399,7 @@ private struct ResultsView: View {
         Button {
             showsGroups = true
         } label: {
-            pickerLabel(model.currentGroup.map(\.displayName) ?? "Default")
+            pickerLabel(language.groupName(model.currentGroup))
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.capsule)
@@ -1407,7 +1407,7 @@ private struct ResultsView: View {
         .disabled(model.started != nil)
         .disabled(isSelecting)
         .accessibilityLabel(language.text("分组", "Group"))
-        .accessibilityValue(model.currentGroup.map(\.displayName) ?? "")
+        .accessibilityValue(language.groupName(model.currentGroup))
         .sheet(isPresented: $showsGroups) {
             GroupManager(model: model, usesCenteredPresentation: usesTopNavigation,
                          recordsGroupSwitch: page == .solves)
@@ -1488,7 +1488,7 @@ private struct ResultsView: View {
             }
             .alert(solvesToDelete.count == 1
                 ? language.text("确定删除这条成绩吗？", "Delete this solve?")
-                : language.text("删除选中的 \(solvesToDelete.count) 条成绩？", "Delete \(solvesToDelete.count) selected solves?"), isPresented: Binding(
+                : language.text("删除选中的 %@ 条成绩？", "Delete %@ selected solves?", "\(solvesToDelete.count)"), isPresented: Binding(
                 get: { !solvesToDelete.isEmpty },
                 set: { if !$0 { solvesToDelete = [] } }
             ), presenting: solvesToDelete) { ids in
@@ -1885,7 +1885,7 @@ private struct ResultsView: View {
 
     private var selectionControls: some View {
         HStack(spacing: 12) {
-            Text(language.text("已选 \(selectedSolveIDs.count) 条", "\(selectedSolveIDs.count) selected"))
+            Text(language.text("已选 %@ 条", "%@ selected", "\(selectedSolveIDs.count)"))
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -2129,7 +2129,7 @@ private struct ResultsOverview: View {
         .frame(minHeight: 36)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(language.text("当前 \(current)，最佳 \(best)", "Current \(current), best \(best)"))
+        .accessibilityValue(language.text("当前 %@，最佳 %@", "Current %@, best %@", current, best))
     }
 
     private func dailyGrid(_ days: [(date: Date, count: Int)], columns: Int) -> some View {
@@ -2148,7 +2148,7 @@ private struct ResultsOverview: View {
                                 .font(.system(.subheadline, design: .monospaced).weight(.medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
-                                .accessibilityLabel(language.text("\(count) 次", day.count == 1 ? "\(count) solve" : "\(count) solves"))
+                                .accessibilityLabel(language.text("%@ 次", day.count == 1 ? "%@ solve" : "%@ solves", "\(count)"))
                         }
                         .frame(minWidth: columns == 1 ? 0 : dailyColumnWidth, maxWidth: .infinity)
                         .accessibilityElement(children: .combine)
@@ -2214,7 +2214,7 @@ private struct SolveDetailsView: View {
                                 .accessibilityValue(original)
                                 .accessibilityIdentifier("multi.original")
                             let added = result.penalties * 2
-                            let penalty = language.text("+\(added)秒", "+\(added)s")
+                            let penalty = language.text("+%@秒", "+%@s", "\(added)")
                             LabeledContent(language.text("罚时", "Penalty"), value: penalty)
                                 .monospacedDigit()
                                 .accessibilityElement(children: .ignore)
@@ -2366,17 +2366,17 @@ private struct SolveDetailsView: View {
         let current = model.groups.first { $0.id == groupID }
         let alternatives = model.groups.filter { $0.event == solve.event && $0.id != groupID }
         if alternatives.isEmpty {
-            LabeledContent(language.text("分组", "Group"), value: current?.displayName ?? "Default")
+            LabeledContent(language.text("分组", "Group"), value: language.groupName(current))
                 .accessibilityIdentifier("solve-detail.group")
         } else {
             Menu {
                 ForEach(alternatives) { group in
-                    Button(group.displayName) { model.moveSolve(solve.id, toGroup: group.id) }
+                    Button(language.groupName(group)) { model.moveSolve(solve.id, toGroup: group.id) }
                 }
             } label: {
                 LabeledContent(language.text("分组", "Group")) {
                     HStack(spacing: 6) {
-                        Text(current?.displayName ?? "Default")
+                        Text(language.groupName(current))
                         Image(systemName: "chevron.up.chevron.down").font(.caption2)
                     }
                     .foregroundStyle(.secondary)
@@ -2386,7 +2386,7 @@ private struct SolveDetailsView: View {
             .tint(.primary)
             .disabled(model.started != nil)
             .accessibilityLabel(language.text("分组", "Group"))
-            .accessibilityValue(current?.displayName ?? "Default")
+            .accessibilityValue(language.groupName(current))
             .accessibilityIdentifier("solve-detail.group")
         }
     }
@@ -2503,8 +2503,9 @@ private struct GroupManager: View {
                     $0.event == group.event && ($0.groupID ?? SolveGroup.initialID(for: $0.event)) == group.id
                 }.count
                 Text(language.text(
-                    "「\(group.displayName)」及其中的 \(count) 条成绩将被永久删除。删除后，成绩无法恢复。",
-                    "“\(group.displayName)” and its \(count) results will be permanently deleted. These results cannot be recovered."
+                    "「%@」及其中的 %@ 条成绩将被永久删除。删除后，成绩无法恢复。",
+                    "“%@” and its %@ results will be permanently deleted. These results cannot be recovered.",
+                    language.groupName(group), "\(count)"
                 ))
             }
             .overlay(alignment: .bottom) {
@@ -2517,7 +2518,7 @@ private struct GroupManager: View {
 
     private func groupRow(_ group: SolveGroup) -> some View {
         let isSelected = group.id == model.currentGroup?.id
-        let name = Text(group.displayName)
+        let name = Text(language.groupName(group))
             .font(.body.weight(isSelected ? .medium : .regular))
             .foregroundColor(.primary)
         let starBaselineOffset = (
@@ -2557,14 +2558,14 @@ private struct GroupManager: View {
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(group.displayName)
+            .accessibilityLabel(language.groupName(group))
             .accessibilityValue(group.isDefault ? language.text("默认分组", "Default group") : "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             ListReorderHandle()
                 .frame(width: 32, height: 44)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(language.text("调整分组顺序", "Reorder group"))
-                .accessibilityValue(group.displayName)
+                .accessibilityValue(language.groupName(group))
                 .accessibilityAction(named: language.text("上移", "Move up")) { move(group, offset: -1) }
                 .accessibilityAction(named: language.text("下移", "Move down")) { move(group, offset: 1) }
         }
@@ -2685,7 +2686,7 @@ private struct MoveSolvesSheet: View {
                         }
                     } label: {
                         HStack {
-                            Text(group.displayName)
+                            Text(language.groupName(group))
                                 .lineLimit(1).truncationMode(.tail)
                             if group.isDefault {
                                 Image(systemName: "star.fill")
@@ -2747,7 +2748,7 @@ private struct GroupEditor: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    TextField(language.text("分组名称", "Group name"), text: $name)
+                    TextField(group?.name.isEmpty == true ? language.groupName(group) : language.text("分组名称", "Group name"), text: $name)
                         .submitLabel(.done)
                     Text("\(name.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(SolveGroup.maximumNameLength)")
                         .font(.footnote)
@@ -2772,13 +2773,13 @@ private struct GroupEditor: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(language.text("保存", "Save")) {
-                    if model.saveGroup(id: group?.id, name: name, isDefault: isDefault, selectNewGroup: selectNewGroup) { dismiss() }
+                    if model.saveGroup(id: group?.id, name: name == group?.name ? nil : name, isDefault: isDefault, selectNewGroup: selectNewGroup) { dismiss() }
                 }
-                .disabled(!SolveGroup.isValidName(name))
+                .disabled(name != group?.name && !SolveGroup.isValidName(name))
             }
         }
         .onAppear {
-            name = group?.displayName ?? ""
+            name = group?.name ?? ""
             isDefault = group?.isDefault ?? false
         }
     }
@@ -3276,7 +3277,7 @@ private struct SettingsView: View {
     private var updateTitle: String {
         switch updateOutcome {
         case .available(let release):
-            language.text("Cubegin \(release.version) 已发布", "Cubegin \(release.version) Is Available")
+            language.text("Cubegin %@ 已发布", "Cubegin %@ Is Available", release.version)
         case .upToDate:
             language.text("当前已是最新版", "You’re Up to Date")
         case .requiresNewerOS:
@@ -3288,7 +3289,7 @@ private struct SettingsView: View {
 
     private func updateMessage(_ outcome: AppStoreUpdate.Outcome) -> String {
         let installed = AppStoreUpdate.installedVersion ?? ""
-        let version = language.text("当前版本 \(installed)", "Installed version \(installed)")
+        let version = language.text("当前版本 %@", "Installed version %@", installed)
         switch outcome {
         case .upToDate:
             return version
@@ -3299,8 +3300,9 @@ private struct SettingsView: View {
             return version + "\n\n" + summary
         case .requiresNewerOS(let release):
             return language.text(
-                "Cubegin \(release.version) 需要 iOS 或 iPadOS \(release.minimumOsVersion) 或更高版本。",
-                "Cubegin \(release.version) requires iOS or iPadOS \(release.minimumOsVersion) or later."
+                "Cubegin %@ 需要 iOS 或 iPadOS %@ 或更高版本。",
+                "Cubegin %@ requires iOS or iPadOS %@ or later.",
+                release.version, release.minimumOsVersion
             )
         case .unavailable:
             return language.text(
@@ -3320,7 +3322,7 @@ private struct ChangelogView: View {
     private var language: AppLanguage { locale.appLanguage }
 
     private var entries: [String] {
-        let resource = language == .chinese ? "CHANGELOG_ZH" : "CHANGELOG"
+        let resource = language.usesChineseResources ? "CHANGELOG_ZH" : "CHANGELOG"
         guard let url = Bundle.main.url(forResource: resource, withExtension: "md"),
               let markdown = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         // The first block contains the repository title and language link.
@@ -3423,7 +3425,7 @@ private struct SyncSettingsView: View {
                 let time = model.lastSuccessfulCloudSync.map {
                     $0.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
                 }
-                Text(time.map { language.text("上次同步：\($0)", "Last synced: \($0)") }
+                Text(time.map { language.text("上次同步：%@", "Last synced: %@", "\($0)") }
                      ?? language.text("等待同步", "Waiting to sync"))
                     .accessibilityIdentifier("settings.sync.lastCloudSync")
                 Spacer(minLength: 0)
@@ -3585,14 +3587,14 @@ private struct TimerVoiceSettingsView: View {
             }
             CardSection(language.text("观察报时", "Inspection calls")) {
                 ForEach([8, 12], id: \.self) { seconds in
-                    row(language.text("\(seconds) 秒", "\(seconds) seconds"),
+                    row(language.text("%@ 秒", "%@ seconds", "\(seconds)"),
                         clip: voice.inspectionClip(seconds: seconds, language: language))
                 }
             }
             CardSection(language.text("多盲报时", "Multi-Blind reminders")) {
                 ForEach(1...6, id: \.self) { index in
                     let minutes = index * 10
-                    row(language.text("\(minutes) 分钟", "\(minutes) minutes"),
+                    row(language.text("%@ 分钟", "%@ minutes", "\(minutes)"),
                         clip: MultiBlindVoice.clip(minutes: minutes, voice: voice, language: language))
                 }
             }
@@ -3751,7 +3753,7 @@ private struct ClearResultsView: View {
                                           title: language.text("清空所选分组？", "Clear selected groups?"),
                                           scope: .selectedGroups)
                     } label: {
-                        Text(language.text("清空所选分组（\(selectedIDs.count.formatted()) 条）", "Clear selected groups (\(selectedIDs.count.formatted()))"))
+                        Text(language.text("清空所选分组（%@ 条）", "Clear selected groups (%@)", selectedIDs.count.formatted()))
                     }
                     .disabled(selectedIDs.isEmpty || model.started != nil)
                     .accessibilityIdentifier("settings.results.clearSelected")
@@ -3796,8 +3798,7 @@ private struct ClearResultsView: View {
         }
         .overlay(alignment: .bottom) {
             if let count = deletedCount, request == nil {
-                let message = language.text("已删除 \(count.formatted()) 条成绩。",
-                                            count == 1 ? "Deleted 1 result." : "Deleted \(count.formatted()) results.")
+                let message = language.text("已删除 %@ 条成绩。", count == 1 ? "Deleted %@ result." : "Deleted %@ results.", count.formatted())
                 Label(message, systemImage: "checkmark.circle.fill")
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
@@ -3842,9 +3843,8 @@ private struct ClearResultsConfirmation: View {
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityFocused($titleFocused)
-                    Text(language.text("将永久删除 \(count.formatted()) 条成绩。",
-                                       count == 1 ? "This will permanently delete 1 result."
-                                           : "This will permanently delete \(count.formatted()) results."))
+                    Text(language.text("将永久删除 %@ 条成绩。", count == 1 ? "This will permanently delete %@ result."
+                                           : "This will permanently delete %@ results.", count.formatted()))
                         .font(.subheadline)
                 }
                 ViewThatFits(in: .horizontal) {
@@ -3887,7 +3887,7 @@ private struct ClearResultsConfirmation: View {
             failed = !onConfirm()
         } label: {
             Text(seconds > 0
-                 ? language.text("清空（\(seconds) 秒）", "Clear (\(seconds)s)")
+                 ? language.text("清空（%@ 秒）", "Clear (%@s)", "\(seconds)")
                  : language.text("清空", "Clear"))
                 .frame(maxWidth: .infinity, minHeight: 32)
         }

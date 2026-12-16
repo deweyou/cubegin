@@ -571,7 +571,7 @@ private struct SolveShareCard: View {
                     if let result = solve.multiBlind {
                         ShareCardScore(resultText: result.ratio, isPersonalBest: isPersonalBest)
                         Text(MultiBlind.time(result.adjusted(solve.seconds)) + " · " + (result.penalty == nil
-                            ? language.text("得分 \(result.points)", "Points: \(result.points)") : "DNF"))
+                            ? language.text("得分 %@", "Points: %@", "\(result.points)") : "DNF"))
                             .font(.title3.monospacedDigit())
                     } else {
                         ShareCardScore(resultText: solve.resultText, isPersonalBest: isPersonalBest)

@@ -45,7 +45,7 @@ struct ResultsChartFilters: Equatable, Sendable {
         case recent500 = 500, recent1000 = 1000, recent10000 = 10000, all = 0
 
         func title(_ language: AppLanguage) -> String {
-            self == .all ? language.text("全部成绩", "All solves") : language.text("最近 \(rawValue) 次", "Last \(rawValue)")
+            self == .all ? language.text("全部成绩", "All solves") : language.text("最近 %@ 次", "Last %@", "\(rawValue)")
         }
     }
 
@@ -310,7 +310,7 @@ struct ResultsCharts: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(label)
-                    .accessibilityValue(language.text("\(count) 次", bin.count == 1 ? "\(count) solve" : "\(count) solves"))
+                    .accessibilityValue(language.text("%@ 次", bin.count == 1 ? "%@ solve" : "%@ solves", "\(count)"))
                     .accessibilityAddTraits(isHighlighted ? .isSelected : [])
                     .accessibilityIdentifier("charts.distribution.bin.\(bin.id)")
                 }

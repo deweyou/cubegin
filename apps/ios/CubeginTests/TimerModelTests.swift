@@ -82,8 +82,45 @@ struct UILayoutAnalyticsTests {
 }
 
 struct AppLanguageTests {
+    @Test func translationTablesShareKeysAndFormatArguments() throws {
+        var reference: Set<String>?
+        for language in [AppLanguage.traditionalChinese, .japanese, .korean] {
+            let url = try #require(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
+                                                   subdirectory: nil, localization: language.rawValue))
+            let table = try PropertyListDecoder().decode([String: String].self, from: Data(contentsOf: url))
+            let keys = Set(table.keys)
+            #expect(!keys.isEmpty)
+            if let reference { #expect(keys == reference) }
+            reference = keys
+            for (key, value) in table {
+                #expect(!value.isEmpty)
+                #expect(key.components(separatedBy: "%@").count == value.components(separatedBy: "%@").count)
+            }
+        }
+    }
+
+    @Test func localizedTextPreservesArgumentsAndUsesAvailableRecordings() {
+        #expect(AppLanguage.traditionalChinese.text("设置", "Settings") == "設定")
+        #expect(AppLanguage.japanese.text("已选 %@ 条", "%@ selected", "2") == "2件選択中")
+        #expect(AppLanguage.korean.text("%@ 的项目", "Event for %@", "50%") == "50%의 종목")
+        #expect(RelayProject.interval(2, 5).title(in: .english, includeCount: false) == "2×2 – 5×5")
+        #expect(RelayProject.interval(2, 5).title(in: .traditionalChinese, includeCount: false) == "2–5 階")
+        #expect(AppLanguage.traditionalChinese.audioPrefix == "zh")
+        #expect(AppLanguage.japanese.audioPrefix == "en")
+        #expect(AppLanguage.korean.audioPrefix == "en")
+    }
+
     @Test func followsPreferredSystemLanguagesUnlessTheUserChoosesOne() {
-        #expect(AppLanguage.resolve(nil, preferredLanguages: ["zh-Hant-TW", "en"]) == .chinese)
+        #expect(AppLanguage.resolve(nil, preferredLanguages: ["zh-Hant-TW", "en"]) == .traditionalChinese)
+        #expect(AppLanguage.resolve(nil, preferredLanguages: ["zh-HK"]) == .traditionalChinese)
+        #expect(AppLanguage.resolve(nil, preferredLanguages: ["zh-TW"]) == .traditionalChinese)
+        #expect(AppLanguage.resolve(nil, preferredLanguages: ["zh-Hans-HK"]) == .chinese)
+        #expect(AppLanguage.resolve(nil, preferredLanguages: ["fr", "ja-JP", "en"]) == .japanese)
+        #expect(AppLanguage.resolve(nil, preferredLanguages: ["ko-KR", "ja"]) == .korean)
+        for language in AppLanguage.allCases {
+            #expect(AppLanguage.resolve(language.rawValue, preferredLanguages: ["en"]) == language)
+            #expect(language.locale.appLanguage == language)
+        }
         #expect(AppLanguage.resolve(AppLanguage.systemPreference, preferredLanguages: ["fr", "en-GB"]) == .english)
         #expect(AppLanguage.resolve(AppLanguage.systemPreference, preferredLanguages: ["fr"]) == .english)
         #expect(AppLanguage.resolve("en", preferredLanguages: ["zh-Hans"]) == .english)
@@ -909,7 +946,7 @@ struct TimerModelTests {
             clock += .seconds(600)
             model.checkMultiBlindTime()
             model.setTimerSceneActive(false)
-            let prefix = AppLanguage.saved == .english ? "en-male-" : "zh-male-"
+            let prefix = AppLanguage.saved.audioPrefix + "-male-"
             #expect(clips == ["8", "12", "multi-10"].map { prefix + $0 })
         }
     }
@@ -917,7 +954,7 @@ struct TimerModelTests {
     @Test func timerVoiceClipsDecode() throws {
         for language in AppLanguage.allCases {
             for voice in InspectionVoice.allCases where voice != .off {
-                let prefix = language == .english ? "en" : "zh"
+                let prefix = language.audioPrefix
                 let inspection = [8, 12].map { "\(prefix)-\(voice.rawValue)-\($0)" }
                 let multiBlind = stride(from: 10, through: 60, by: 10).map {
                     MultiBlindVoice.clip(minutes: $0, voice: voice, language: language)
@@ -1740,12 +1777,17 @@ struct TimerModelTests {
             let model = fixture.model(recordProductEvent: { events.append($0) })
             let initial = try #require(model.currentGroup)
             #expect(initial.id == "default:333")
+            #expect(AppLanguage.japanese.groupName(initial) == "デフォルト")
+            #expect(model.saveGroup(id: initial.id, name: nil, isDefault: true))
+            #expect(model.currentGroup?.name == "")
+            #expect(!model.saveGroup(name: nil, isDefault: false))
             #expect(model.groupSolves == [first, second])
 
             #expect(!model.saveGroup(name: "Line\nbreak", isDefault: false))
             #expect(model.saveGroup(name: "  Practice  ", isDefault: true))
             let practice = try #require(model.currentGroup)
             #expect(practice.name == "Practice")
+            #expect(AppLanguage.korean.groupName(practice) == "Practice")
             #expect(model.eventGroups.filter(\.isDefault).map(\.id) == [practice.id])
             #expect(!model.deleteGroup(practice.id))
             #expect(!model.reorderGroups([practice.id, practice.id]))
