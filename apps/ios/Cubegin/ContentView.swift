@@ -212,7 +212,11 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showsRelayScrambles, onDismiss: resumeTimerInput) {
             if let batch = model.relayScrambles {
-                RelayScrambleSheet(batch: batch, attempts: model.isMultiBlind ? Binding(get: { model.attempts }, set: model.resizeBatch) : nil)
+                let attempts = model.isMultiBlind ? Binding(
+                    get: { model.attempts },
+                    set: { model.resizeBatch($0) }
+                ) : nil
+                RelayScrambleSheet(batch: batch, attempts: attempts)
             }
         }
         .sheet(item: $solveToShare, onDismiss: resumeTimerInput) { solve in
