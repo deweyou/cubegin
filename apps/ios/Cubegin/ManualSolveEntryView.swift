@@ -45,6 +45,7 @@ struct ManualSolveTime {
 struct ManualSolveEntryView: View {
     let save: (Int?, SolvePenalty?) -> String?
     let close: (() -> Void)?
+    var isMultiBlind = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @State private var time = ManualSolveTime()
@@ -63,9 +64,11 @@ struct ManualSolveEntryView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     timeInput
-                    HStack {
-                        penaltyButton("+2", .plusTwo)
-                        penaltyButton("DNF", .dnf)
+                    if !isMultiBlind {
+                        HStack {
+                            penaltyButton("+2", .plusTwo)
+                            penaltyButton("DNF", .dnf)
+                        }
                     }
                     if time.milliseconds == nil {
                         Text(language.text("分钟和秒必须在 00 到 59 之间。", "Minutes and seconds must be between 00 and 59."))
@@ -89,7 +92,7 @@ struct ManualSolveEntryView: View {
                     Button(language.text("取消", "Cancel"), action: closeEntry)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(language.text("保存", "Save")) {
+                    Button(isMultiBlind ? language.text("下一步", "Next") : language.text("保存", "Save")) {
                         saveError = save(time.milliseconds, penalty)
                         if saveError == nil { closeEntry() }
                     }

@@ -101,6 +101,7 @@ final class PadChartTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchArguments += ["-scramble.mode", "standard", "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO"]
         app.launchArguments += ["-app.language", "en", "-scramble.standard", "333", "-timer.startDelayTenths", "2"]
         let timer = app.buttons["timer.readout"]
         let formula = app.descendants(matching: .any)["timer.scramble"].firstMatch
@@ -120,14 +121,14 @@ final class PadChartTests: XCTestCase {
             let center = timer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             center.press(forDuration: 0.5)
             XCTAssertTrue(timer.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
-            XCTAssertEqual(timer.value as? String, "9:59:59.999")
+            XCTAssertTrue((timer.value as? String)?.hasPrefix("9:59:") == true)
             XCTAssertEqual(timer.frame.midX, idle.midX, accuracy: 2)
             XCTAssertEqual(timer.frame.midY, idle.midY, accuracy: 2)
             XCTAssertEqual(timer.frame.height, idle.height, accuracy: 2)
             attachScreenshot("iPad \(name) Timer Long")
 
-            center.tap()
-            XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+            XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 6))
+            XCTAssertEqual(timer.value as? String, "9:59:59.999")
             XCTAssertEqual(timer.frame.midY, idle.midY, accuracy: 2)
             let plusTwo = app.buttons["timer.penalty.plusTwo"]
             XCTAssertTrue(plusTwo.isHittable)
@@ -135,6 +136,17 @@ final class PadChartTests: XCTestCase {
             XCTAssertEqual(timer.value as? String, "9:59:59.999+")
             let average = app.staticTexts["timer-recent.ao5.0"]
             let single = app.staticTexts["timer-recent.single.0"]
+            if !orientation.isLandscape && app.frame.width <= 834 {
+                // An 11-inch portrait window reserves the full width for the longest readout.
+                XCTAssertFalse(average.exists)
+                XCTAssertFalse(single.exists)
+                XCTAssertTrue(summary.exists)
+                XCTAssertGreaterThanOrEqual(timer.frame.minX, 24)
+                XCTAssertLessThanOrEqual(timer.frame.maxX, app.frame.maxX - 24)
+                attachScreenshot("iPad \(name) Maximum Results With Penalty")
+                app.terminate()
+                continue
+            }
             XCTAssertTrue(average.waitForExistence(timeout: 5))
             XCTAssertEqual(average.label, "9:59:59.999")
             XCTAssertEqual(single.label, "9:59:59.999+")

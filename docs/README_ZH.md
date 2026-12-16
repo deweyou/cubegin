@@ -13,6 +13,8 @@ Cubegin 是一个魔方速拧计时和训练项目，包含原生 iPhone、iPad 
 
 用计时器或手动录入记录还原用时，按项目和训练类型练习打乱，分组管理成绩，查看滚动平均和统计图表，并通过 iCloud 在设备间同步成绩和分组。导入 DCTimer 历史成绩前可逐组调整项目。点计时页的 ✨ 可选择当前项目支持的还原方法。App 使用 SwiftUI，支持 iOS 和 iPadOS 26 及以上版本。
 
+三阶多盲可在打乱列表中设置尝试数量（2–100 个），每 10 分钟报时一次，满 60 分钟自动停表。多盲和观察报时可分别开关，在「语音报时」中统一选择和试听男声、女声。停表后填写成功还原数，成绩和全部打乱一起保存。不同尝试数量可以共用一个分组。统计页可将分组摘要和前 12 名成绩一起分享为图片。
+
 [了解 iOS App](https://github.com/deweyou/cubegin/blob/main/apps/ios/README_ZH.md)
 
 Cubegin 官网的中英文首页均提供 App Store 下载链接，并在受支持的 Apple 设备上通过 Safari 显示 Smart App Banner。iPhone 界面预览跟随网站的浅色或深色主题。

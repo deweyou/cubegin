@@ -44,6 +44,8 @@ DCTimer 导入测试用合成备份验证逐组切换项目。首次打开、重
 `testTimedSolveUsesTheCurrentScrambleWhenTheDiagramTimesOut` 模拟网页加载无响应，
 确认超时后切出再切回计时页仍能从公式开始计时，并在成绩详情核对保存的是同一条打乱。
 
+在 Device Hub 拖动 Duo 开合滑块并旋转设备，先确认内屏已点亮。运行 `testDuoFoldedPortrait` 系列及 `testDuoInnerRightStatusColumnTabsAreUsable` 后检查是否跳过。内屏横屏时 XCTest 可能仍报告竖屏窗口尺寸，`captureScreen` 会保存各屏截图。按画面核对方向和折痕位置，忽略熄屏的黑图。
+
 Duo 半展开竖屏时，计时页根据系统报告的活动横向折痕启用上下布局。单测检查横向折痕的选择，以及完全展开、纵向折痕和超出页面的折痕。Duo 界面用例检查上半屏长打乱公式、成绩概要和打乱图的间距，以及下半屏观察和计时读数的位置。验证项目和辅助公式按钮的边缘可点，按钮间的空白不会开表。开表沿用读数的红绿反馈，验证上滑取消、停表和加两秒。
 Duo 内屏展开横屏时，对照两个横屏方向，确认导航胶囊与右侧系统状态栏同列，首页、成绩和设置都可点。界面用例关闭机型匹配，验证 App 仍能根据系统折痕区域识别内屏并使用对应布局。
 待机布局还需检查三阶和五魔方，确认五魔方的七行打乱清晰可读，公式和待机读数有足够间距。
@@ -71,6 +73,10 @@ WCA 观察期间，按住或上滑取消时观察读数继续更新。
 Ao100 及以上只显示概要。同项目、分组和平均类型的当前最佳平均显示与单次 PB 相同的奖牌和彩纸。
 `testAverageShareMatchesDetailSolves` 核对 Ao5 和 Ao12 的成绩顺序、开关及 PB 标记，并检查已被超越的 Ao5。
 统计页右上角可以分享当前项目和分组。趋势和时间分布沿用图表的范围设置，趋势沿用平均线选择。
+在 iPad 上检查多盲录入和编辑面板居中。统计分享预览在 iPad 和 Duo 内屏保持图片居中，保存与分享按钮对齐弹窗右下角。Duo 半展开横屏以实际占用的半屏弹窗为准。Duo 外屏有独立状态栏时，标题居中，保存与分享按钮在右侧竖排，避开相机和状态图标。
+
+同一窗口和方向下，对照单次、平均和统计分享的保存与分享按钮。圆形按钮大小一致，紧凑高度下按钮和图标一起缩小。Duo 外屏统计分享的按钮沿右侧导航中心线竖排，宽度与导航栏一致，图标为 24pt。
+
 统计分享图的项目名和分组名默认同行，放不下时分组名独占第二行，项目全名仍过长时使用短名。
 运行 `SolveFlowTests/testStatisticsShareWithLongNames` 核对长分组名预览，检查 iPad 全屏和约 691pt 浮窗的项目居中、右上角分享入口以及 Duo 外屏的分享位置。
 分享图在卡片区域下方、Cubegin 标识上方显示当前分组最新一条成绩的日期和时间。
@@ -136,7 +142,7 @@ CI 使用 arm64 macOS 和 Xcode 26.2。iOS Release 和模拟器测试构建复�
 `SolveFlowTests.testFirstTabLoadingRevealsContentAndSubsequentVisitsReuseIt`
 在测试中延长占位显示时间，以便断言首次和再次切入的界面。
 
-将成绩切到 Ao5 或统计，来回切换标签检查视图保留。保存一次计时后进入成绩，确认显示当前项目单次列表的第一条。单次列表已滚到下方时也要置顶。切换项目回到新项目的单次列表第一条。
+将成绩切到 Ao5 或统计，来回切换标签检查视图保留。保存一次计时后进入成绩，确认显示当前项目单次列表的第一条。单次列表已滚到下方时也要置顶。在成绩列表切换项目回到新项目的单次第一条，在统计页切换项目应保留统计视图，包括新项目暂无成绩的情况。
 
 从 Ao5 和 Ao12 各打开一条平均成绩，经过计时页返回后确认仍显示同一组单次成绩。从平均详情打开其中一条单次，同样切换 Tab，确认仍显示该成绩，返回上一级可见原平均详情。统计页切回后检查滚动平均数据仍可用。
 在平均详情点按「最快单次」和「最慢单次」，核对打开的成绩和概要一致。将一条成绩标记为 DNF 后重新打开平均详情，检查最慢单次指向该 DNF 成绩。
@@ -145,6 +151,12 @@ Debug 构建传入 `--measure-picker` 可按默认动态字体逐项测量中英
 结果写入模拟器 App 容器的 `Documents/picker-widths.json`，包含 220 条记录。
 `compactPicker` 和 `regularPicker` 包含选中态图标、训练文案、箭头及最小点击宽度。
 窗口控制区、工具栏系统留白和辅助公式图标占位需另计。分别在 iPad 全屏和约 697 pt 宽、仍显示顶部 Tab 的浮窗运行 `PadChartTests/testPadTopBarKeepsLongTrainingProjectAccessible` 和 `PadChartTests/testPadTopBarKeepsMegaminxTrainingProjectAccessible`。两条用例分别选择四阶的 `RLDX center solved` 和五魔方的 `last slot + last layer`，检查项目与 Tab 的间距、可点按和完整可访问性名称。全屏检查完整标题，浮窗检查按钮留出部分标题宽度，并通过截图确认单行省略。
+
+用 `testLandscapeLongestTimerAndSummary` 和 `testPadTimerKeepsItsCenterThroughLongSolve` 验证 10 小时自动停表、读数居中与罚时操作。真机分别在静音开关开、关时试听并核对观察和多盲报时，检查耳机、来电中断及播放结束后的媒体混音。
+
+切后台后用 `testRelayInspectsOnceBeforeTiming` 核对观察取消、正式计时继续和正常保存。用 `testMultiBlindReturnsAtLimitAndKeepsDraft` 核对后台超时返回后直接录入、再次切后台保留还原数与罚时。单测覆盖计入离开时长、保留观察判罚、跳过已错过的报时以及到钟只生成一份草稿。
+
+多盲用 `TimerModelTests` 的 `multiBlind` 用例验证每 10 分钟报时、关闭语音后到时停表、增减数量、100 条打乱恢复、DNF、罚时累加及撤销、罚时后超过 60 分钟、毫秒存储与整秒排名、跨数量排名。运行 `SolveFlowTests/testMultiBlindResult`、`testMultiBlindLimitAndDiscard` 和 `testMultiBlindManualEntry`，分别核对中文停表与详情、到时放弃、英文手动录入与统计。用 `testMultiBlindCountInputs` 检查三个数字输入框、罚时上限和按钮状态。用 `testMultiBlindLeaderboard` 核对当前分组前 12 名、并列跳号及点击进入详情。用 `testMultiBlindStatisticsShare` 核对统计分享预览的有效次数、首名成绩、保存与分享入口，以及图表开关是否隐藏。模拟时间仅在有 UUID 隔离会话的 Debug 构建中生效。用 `timerVoiceClipsDecode` 核对包内观察和多盲共 32 段中英文报时音频的解码、采样率和声道数，用 `testMultiBlindVoiceIsIndependentOfInspection` 核对关闭观察时的音色切换、播放和停止，用 `testEnglishVoicePreviewWithRemindersOff` 核对两个开关关闭时仍可试听，退出后保留关闭状态。真机另核对扬声器和耳机可听性。
 
 在 iPhone 上运行 `SolveFlowTests/testRelaySwitch`，检查重复配置下的「切换」、列表选中状态和切回标准项目。通过隔离成绩检查有摘要的单项连拧使用右侧方形按钮。配合 `testRelayEntryPointsInChinese` 核对空分组的满宽按钮和数量，以及英文正阶与中文单项 ×100 的打乱入口、列表滚动、关闭重开后公式不变。用 `testMegaminxRelayScrambles` 核对五魔方横竖屏均保留七行、图文不重叠且单项隐藏项目名。用 `testRelayScrambleRotation` 对照 iPhone 和 iPad 横竖屏的同一组打乱，检查内容宽度低于 500pt 时图在下方，达到 500pt 时图在右侧，旋转不改变公式。用 `TimerModelTests/relayScrambleBatch` 验证正阶顺序、训练 ID 和整组预加载。用 `testRelayTimingAndHistoryWithoutOpeningScrambles` 验证三阶 ×100 不打开列表直接起停表，保存后从成绩详情打开整组打乱和图。用 `testRelayManualEntryAtDisplayLimit` 核对正阶连拧手动录入 `9:59:59.999`。用 `TimerModelTests/relayGroupSelection` 验证不同连拧的分组隔离和再次进入时的分组恢复。
 
@@ -165,7 +177,7 @@ platform=iOS Simulator,id=<UUID> 作为 destination。在 Xcode 27 使用 Device
 Core 更新后至少执行：独立包消费者测试、正式 App 新构建、模拟器
 运行。不要用没有 SDK 的 Preview 工程通过构建来证明核心接入成功。
 
-手动检查真实打乱和 SVG 显示、项目切换、开始/停止、成绩重启后保留、后台中断取消、
+手动检查真实打乱和 SVG 显示、项目切换、开始/停止、成绩重启后保留、切后台取消观察与保留已开始的计时、
 错误提示以及 Cross 输出。检查 iPhone/iPad 尺寸、横竖屏、浅色/深色、字体放大、
 VoiceOver 和降低透明度。计时器核心状态改变时应补充独立时钟/存储验证，避免只测视图。
 

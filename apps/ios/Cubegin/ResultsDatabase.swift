@@ -618,7 +618,17 @@ actor ResultsPageReader {
             summary = cached.value
         } else {
             let count = try db.read("SELECT count(*) FROM (\(dataset))", values: groupValues) { Int($0.integer(0)) }.first ?? 0
-            let score = "CASE WHEN penalty = 'plusTwo' THEN seconds + 2 ELSE seconds END"
+            // The first line is solved/attempted[:penalties]. Older results omit the suffix.
+            let header = "substr(scramble, 1, instr(scramble, char(10)) - 1)"
+            let separator = "instr(\(header), ':')"
+            let adjusted = "(CAST(seconds AS INTEGER) + CASE WHEN \(separator) > 0 THEN 2 * CAST(substr(\(header), \(separator) + 1) AS INTEGER) ELSE 0 END)"
+            let solved = "CAST(scramble AS INTEGER)"
+            let failed = "(CAST(substr(scramble, instr(scramble, '/') + 1) AS INTEGER) - \(solved))"
+            let points = "(\(solved) - \(failed))"
+            let time = "CASE WHEN penalty = 'plusTwo' THEN seconds + 2 ELSE seconds END"
+            let score = group.event == MultiBlind.event ? "\(points) DESC, \(adjusted), \(failed)" : time
+            let reverse = group.event == MultiBlind.event ? "\(points), \(adjusted) DESC, \(failed) DESC"
+                : "CASE WHEN penalty IS NOT 'dnf' THEN \(time) END DESC"
             let best = try db.read("""
                 SELECT id FROM (\(dataset)) WHERE penalty IS NOT 'dnf'
                 ORDER BY \(score), solved_at, id DESC LIMIT 1
@@ -626,7 +636,7 @@ actor ResultsPageReader {
             let dnfClause = includesDNF ? "" : "WHERE penalty IS NOT 'dnf'"
             let worst = try db.read("""
                 SELECT id FROM (\(dataset)) \(dnfClause)
-                ORDER BY (penalty IS 'dnf') DESC, CASE WHEN penalty IS NOT 'dnf' THEN \(score) END DESC, solved_at DESC, id LIMIT 1
+                ORDER BY (penalty IS 'dnf') DESC, \(reverse), solved_at DESC, id LIMIT 1
                 """, values: groupValues) { try $0.uuid(0) }.first
             summary = Summary(total: count, bestID: best, worstID: worst)
             self.summary = (includesDNF, summary)

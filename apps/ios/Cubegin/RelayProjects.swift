@@ -38,7 +38,7 @@ enum RelayProject: Hashable {
             return .interval(start, value)
         case "repeat":
             // 保留设置次数上限前已保存的项目。
-            guard value >= repetitionRange.lowerBound, (ScrambleCatalog.standard + ScrambleCatalog.training).contains(where: { $0.id == fields[1] })
+            guard fields[1] != MultiBlind.event, value >= repetitionRange.lowerBound, (ScrambleCatalog.standard + ScrambleCatalog.training).contains(where: { $0.id == fields[1] })
             else { return nil }
             return .repeated(fields[1], value)
         default:
@@ -417,7 +417,18 @@ private struct RelayRangePicker: View {
 
 @MainActor @Observable
 final class RelayScrambles {
-    let project: RelayProject
+    private(set) var project: RelayProject
+
+    func resize(_ count: Int) {
+        guard case .repeated("333bld", _) = project, MultiBlind.counts.contains(count) else { return }
+        project = .repeated("333bld", count)
+        algorithms = algorithms.filter { $0.key < count }
+        failures = failures.filter { $0 < count }
+        requested.removeAll { $0 >= count }
+        if let position, position >= count { self.position = count - 1 }
+        preload()
+    }
+
     let id = UUID()
     private let generate: @Sendable (String) async throws -> String
     private(set) var algorithms: [Int: String] = [:]
@@ -432,9 +443,9 @@ final class RelayScrambles {
     }
 
     convenience init?(solve: Solve) {
-        guard let project = RelayProject.from(eventID: solve.event) else { return nil }
+        guard let project = solve.multiBlind?.project ?? RelayProject.from(eventID: solve.event) else { return nil }
         self.init(project: project)
-        let rows = solve.scramble.components(separatedBy: "\n\n")
+        let rows = solve.batchText.components(separatedBy: "\n\n")
         guard rows.count == count else { return nil }
         algorithms = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($0.offset, $0.element) })
     }
@@ -467,10 +478,11 @@ final class RelayScrambles {
                 do {
                     let algorithm = try await self.generate(self.event(at: index))
                     guard !Task.isCancelled else { return }
+                    guard index < self.count else { continue }
                     self.algorithms[index] = algorithm
                 } catch {
                     guard !Task.isCancelled else { return }
-                    self.failures.insert(index)
+                    if index < self.count { self.failures.insert(index) }
                 }
             }
             self?.worker = nil
@@ -488,7 +500,7 @@ final class RelayScrambles {
     }
 
     func prioritize(_ index: Int) {
-        guard algorithms[index] == nil, !requested.contains(index) else { return }
+        guard (0..<count).contains(index), algorithms[index] == nil, !requested.contains(index) else { return }
         requested.append(index)
     }
 
@@ -514,6 +526,7 @@ struct RelayScrambleButton: View {
 
     @Environment(\.locale) private var locale
     var expandedCount: Int?
+    var multiBlindCount: Int?
     let action: () -> Void
     private let colors: [Color] = [.green, .orange, .blue, .red, .white, .yellow, .blue, .green, .red]
 
@@ -578,7 +591,7 @@ struct RelayScrambleButton: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 25))
         .accessibilityLabel(title)
-        .accessibilityValue(expandedCount.map { language.text("\($0) 条", String($0)) } ?? "")
+        .accessibilityValue((expandedCount ?? multiBlindCount).map { language.text("\($0) 条", String($0)) } ?? "")
         .accessibilityIdentifier("timer.relay-scrambles")
     }
 }
@@ -587,6 +600,7 @@ struct RelayScrambleSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     let batch: RelayScrambles
+    var attempts: Binding<Int>?
     @ScaledMetric(relativeTo: .body) private var formulaSize: CGFloat = 17
     private var language: AppLanguage { locale.appLanguage }
 
@@ -604,6 +618,16 @@ struct RelayScrambleSheet: View {
                         .padding(.trailing, 16)
                 }
                 .padding(.top, 6)
+            if let attempts {
+                HStack {
+                    Text(language.text("尝试数量", "Cubes attempted"))
+                    Spacer()
+                    CubeCountControl(count: attempts, range: MultiBlind.counts)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+                Divider().padding(.horizontal, 20)
+            }
             GeometryReader { geometry in
                 let inset: CGFloat = 20
                 let width = max(1, geometry.size.width - 2 * inset)
