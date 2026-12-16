@@ -170,7 +170,7 @@ struct FeedbackSettingsView: View {
         }
         if !draft.isMessageValid {
             let limit = FeedbackDraft.maximumMessageLength.formatted(.number.locale(locale))
-            return language.text("反馈内容不能超过 \(limit) 字符。", "Feedback must be \(limit) characters or fewer.")
+            return language.text("反馈内容不能超过 %@ 字符。", "Feedback must be %@ characters or fewer.", "\(limit)")
         }
         if !draft.isEmailValid {
             return language.text("请输入有效的邮箱地址。", "Enter a valid email address.")
@@ -337,7 +337,7 @@ struct FeedbackSettingsView: View {
             Text("\(count.formatted(.number.grouping(.never))) / \(limit)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(count > limit ? Color.red : Color.secondary)
-                .accessibilityLabel(language.text("\(count) / \(limit) 字符", "\(count) of \(limit) characters"))
+                .accessibilityLabel(language.text("%@ / %@ 字符", "%@ of %@ characters", "\(count)", "\(limit)"))
                 .accessibilityIdentifier("settings.feedback.characterCount")
                 .fixedSize()
         }
@@ -419,7 +419,7 @@ struct FeedbackSettingsView: View {
                         .scaledToFill()
                         .frame(width: size, height: size)
                         .clipShape(attachmentShape)
-                        .accessibilityLabel(language.text("截图 \(index + 1)", "Screenshot \(index + 1)"))
+                        .accessibilityLabel(language.text("截图 %@", "Screenshot %@", "\(index + 1)"))
                 }
             }
             .frame(width: size, height: size)
@@ -437,7 +437,7 @@ struct FeedbackSettingsView: View {
                         .frame(width: 44, height: 44, alignment: .topTrailing)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(language.text("移除第 \(index + 1) 张截图", "Remove screenshot \(index + 1)"))
+                .accessibilityLabel(language.text("移除第 %@ 张截图", "Remove screenshot %@", "\(index + 1)"))
                 .disabled(isPreparing || status == .sending)
             }
     }

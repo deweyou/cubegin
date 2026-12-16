@@ -51,9 +51,15 @@ struct SolveGroup: Codable, Identifiable, Equatable, Sendable {
     let event: String
     var name: String
     var isDefault: Bool
-    var displayName: String { name.isEmpty ? "Default" : name }
 
     static func initialID(for event: String) -> String { "default:" + event }
+}
+
+extension AppLanguage {
+    func groupName(_ group: SolveGroup?) -> String {
+        guard let group, !group.name.isEmpty else { return text("默认", "Default") }
+        return group.name
+    }
 }
 
 enum TimerInput { case touch, keyboard }
@@ -85,13 +91,13 @@ enum InspectionVoice: String, CaseIterable {
     }
 
     func inspectionClip(seconds: Int, language: AppLanguage) -> String {
-        let prefix = language == .english ? "en" : "zh"
+        let prefix = language.audioPrefix
         return "\(prefix)-\(rawValue)-\(seconds)"
     }
 
     func title(in language: AppLanguage) -> String {
         switch self {
-        case .off: language.text("关闭", "Off")
+        case .off: language.text("关", "Off")
         case .male: language.text("男声", "Male")
         case .female: language.text("女声", "Female")
         }
@@ -922,10 +928,11 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     @discardableResult
-    func saveGroup(id: String? = nil, name: String, isDefault: Bool, selectNewGroup: Bool = true) -> Bool {
+    func saveGroup(id: String? = nil, name: String?, isDefault: Bool, selectNewGroup: Bool = true) -> Bool {
         withLatestResults {
-            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard started == nil, SolveGroup.isValidName(name) else { return false }
+            // 只修改默认分组时保留现有名称，避免把界面上的本地化占位文字写入存储。
+            let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard started == nil, name.map(SolveGroup.isValidName) ?? true else { return false }
             var updated = groups
             let groupID = id ?? UUID().uuidString
             if isDefault {
@@ -936,9 +943,10 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             if let index = updated.firstIndex(where: { $0.id == groupID && $0.event == event }) {
                 // An existing default remains the default until another group replaces it.
                 let wasDefault = groups[index].isDefault
-                updated[index].name = name
+                if let name { updated[index].name = name }
                 updated[index].isDefault = isDefault || wasDefault
             } else {
+                guard let name else { return false }
                 updated.append(SolveGroup(id: groupID, event: event, name: name, isDefault: isDefault))
             }
             guard save(solves, operation: .saveGroup, groups: updated) else { return false }

@@ -111,7 +111,7 @@ struct MultiBlindVoice {
     }
 
     static func clip(minutes: Int, voice: InspectionVoice, language: AppLanguage) -> String {
-        let prefix = language == .english ? "en" : "zh"
+        let prefix = language.audioPrefix
         return "\(prefix)-\(voice.rawValue)-multi-\(minutes)"
     }
 }
@@ -339,13 +339,13 @@ struct MultiBlindSheet: View {
                     }
                     .frame(maxWidth: 360)
                     HStack(spacing: 10) {
-                        Text(result.penalty == nil ? language.text("得分 \(result.points)", "Points: \(result.points)") : "DNF")
+                        Text(result.penalty == nil ? language.text("得分 %@", "Points: %@", "\(result.points)") : "DNF")
                             .foregroundStyle(result.penalty == nil ? Color.primary : Color.red)
                         if penalties > 0 {
                             Text("·").foregroundStyle(.tertiary)
                             Text(MultiBlind.time(result.adjusted(seconds)))
                                 .accessibilityIdentifier("multi.adjusted")
-                            Text(language.text("+\(penalties * 2) 秒", "+\(penalties * 2)s"))
+                            Text(language.text("+%@ 秒", "+%@s", "\(penalties * 2)"))
                                 .foregroundStyle(.secondary)
                                 .font(.subheadline)
                         }
@@ -467,8 +467,7 @@ struct MultiBlindRankings: View {
                         row(entry).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(language.text("第 \(entry.rank) 名，\(entry.resultText)，\(entry.score.points) 分",
-                                                      "Rank \(entry.rank), \(entry.resultText), \(entry.score.points) points"))
+                    .accessibilityLabel(language.text("第 %@ 名，%@，%@ 分", "Rank %@, %@, %@ points", "\(entry.rank)", entry.resultText, "\(entry.score.points)"))
                     .accessibilityIdentifier("multi.rank.\(entry.rank)")
                 } else {
                     row(entry).frame(minHeight: 24)

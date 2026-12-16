@@ -5,6 +5,8 @@
 单测使用固定输入、隔离存储和可控时间。UI 测试使用稳定的可访问性标识、条件等待
 和独立的成绩文件。涉及视觉或设备交互的改动，在 PR 中记录验证方式和结果。
 
+语言测试见 `AppLanguageTests` 和 `SolveFlowTests/testLanguageCanReturnToFollowingTheSystem`。在「设置 → 通用 → 语言」依次切换繁体中文、日语、韩语、简体中文，检查设置和成绩标签即时更新，再切回跟随系统并更改系统语言重启。检查三份翻译表的键和参数数量一致。
+
 App 单测位于 `CubeginTests/`，通过正式工程的 `CubeginApp` scheme 执行。覆盖
 计时输入和中断、打乱预取、成绩迁移和读写、分组和罚时，以及从 mo3 到 ao10000
 的滚动统计。计时用例使用固定打乱、可控的单调时间和独立的临时存储。
@@ -88,7 +90,7 @@ Ao100 及以上只显示概要。同项目、分组和平均类型的当前最�
 用 `-cubegin-preview-score-share-megaminx` 复查五魔方长图，打乱以原有的七组逐行显示，每组一行，整块居中、各行左对齐。
 检查导出的 PNG 时，核对公式与成绩详情一致，并查看打乱图的格线、色块和留白。
 模拟器 Debug 构建也可加 `-cubegin-preview-score-share` 直接打开单次 PB 样例，便于迭代排版。
-用 `-cubegin-preview-score-share-longest` 搭配 `-app.language zh-Hans` 或 `-app.language en`，
+用 `-cubegin-preview-score-share-longest` 搭配 `-app.language` 和语言值（`zh-Hans`、`zh-Hant`、`en`、`ja`、`ko`），
 可以复查各语言里最宽的项目名。项目和单次标签在顶部同一行居中，分享图应保留完整的训练名称。
 PB 奖牌位于项目和成绩之间，彩纸分布在奖牌与成绩的左右两侧。检查浅色与深色外观的文字可读性，并核对彩纸没有盖住正文。
 记录日期和 `HH:mm` 时间在成绩下方同一行居中。

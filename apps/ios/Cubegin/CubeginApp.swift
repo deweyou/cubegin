@@ -112,7 +112,7 @@ struct PrivacyPolicyView: View {
             return [language.text("暂时无法读取隐私政策。", "The privacy policy couldn’t be loaded.")]
         }
         let sections = markdown.components(separatedBy: "\n<!-- English -->\n")
-        let section = language == .english ? sections.last : sections.first
+        let section = language.usesChineseResources ? sections.first : sections.last
         return (section ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .components(separatedBy: "\n\n")
@@ -217,7 +217,10 @@ private struct AppWindowReader: UIViewRepresentable {
 
 enum AppLanguage: String, CaseIterable, Identifiable {
     case chinese = "zh-Hans"
+    case traditionalChinese = "zh-Hant"
     case english = "en"
+    case japanese = "ja"
+    case korean = "ko"
 
     static let preferenceKey = "app.language"
     static let systemPreference = ""
@@ -227,8 +230,11 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     static func resolve(_ override: String?, preferredLanguages: [String] = Locale.preferredLanguages) -> Self {
         if let override, let selected = Self(rawValue: override) { return selected }
         for identifier in preferredLanguages {
-            switch Locale(identifier: identifier).language.languageCode?.identifier {
-            case "zh": return .chinese
+            let language = Locale(identifier: identifier).language
+            switch language.languageCode?.identifier {
+            case "zh": return language.script?.identifier == "Hant" ? .traditionalChinese : .chinese
+            case "ja": return .japanese
+            case "ko": return .korean
             case "en": return .english
             default: continue
             }
@@ -238,16 +244,35 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     var id: Self { self }
     var locale: Locale { Locale(identifier: rawValue) }
-    var name: String { text("简体中文", "English") }
+    var name: String {
+        switch self {
+        case .chinese: "简体中文"
+        case .traditionalChinese: "繁體中文"
+        case .english: "English"
+        case .japanese: "日本語"
+        case .korean: "한국어"
+        }
+    }
 
-    func text(_ chinese: String, _ english: String) -> String {
-        self == .english ? english : chinese
+    var usesChineseResources: Bool { self == .chinese || self == .traditionalChinese }
+    var audioPrefix: String { usesChineseResources ? "zh" : "en" }
+
+    // 简体模板也是资源键。按 App 内选择查找译文，缺失时沿用英文。
+    func text(_ chinese: String, _ english: String, _ arguments: String...) -> String {
+        let template: String
+        switch self {
+        case .english: template = english
+        case .chinese: template = chinese
+        case .traditionalChinese, .japanese, .korean:
+            template = Bundle.main.localizedString(forKey: chinese, value: english, table: nil, localizations: [locale.language])
+        }
+        return arguments.isEmpty ? template : String(format: template, arguments: arguments)
     }
 }
 
 extension Locale {
     var appLanguage: AppLanguage {
-        AppLanguage(rawValue: identifier) ?? .chinese
+        AppLanguage(rawValue: identifier) ?? .resolve(nil, preferredLanguages: [identifier])
     }
 }
 

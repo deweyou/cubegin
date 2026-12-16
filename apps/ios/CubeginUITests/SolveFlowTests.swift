@@ -1663,16 +1663,21 @@ final class SolveFlowTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)"]
         app.launch()
 
-        let settings = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["Settings", "设置"])).firstMatch
+        let settings = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["Settings", "设置", "設定", "설정"])).firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         let language = app.buttons["settings.language"]
         XCTAssertTrue(language.waitForExistence(timeout: 5))
-        language.tap()
-        let chinese = app.buttons["简体中文"]
-        XCTAssertTrue(chinese.waitForExistence(timeout: 5))
-        chinese.tap()
-        XCTAssertTrue(app.tabBars.buttons["设置"].waitForExistence(timeout: 5))
+        for (name, tab, results) in [("繁體中文", "設定", "成績"), ("日本語", "設定", "記録"),
+                                     ("한국어", "설정", "기록"), ("简体中文", "设置", "成绩")] {
+            language.tap()
+            let option = app.buttons[name]
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            XCTAssertTrue(app.tabBars.buttons[tab].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.tabBars.buttons[results].waitForExistence(timeout: 5))
+            captureScreen(name)
+        }
 
         language.tap()
         let system = app.buttons["跟随系统"]
