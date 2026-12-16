@@ -80,16 +80,24 @@ struct StatisticsShareRequest: Identifiable {
 
 struct StatisticsSharePresentation: View {
     let request: StatisticsShareRequest
+    let hasCoverStatusColumn: Bool
     @State private var report: StatisticsShareReport?
 
     var body: some View {
         if let report {
-            SolveShareView(statistics: report)
+            SolveShareView(statistics: report, hasCoverStatusColumn: hasCoverStatusColumn)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .task {
                     guard let latestSolve = request.solves.first else { return }
+                    if request.event == MultiBlind.event {
+                        let stats = MultiBlindStatistics(valid: request.solves.compactMap(MultiBlind.Entry.init),
+                                                         total: request.solves.count)
+                        report = StatisticsShareReport(event: request.event, group: request.group,
+                                                       latestSolveDate: latestSolve.date, content: .multiBlind(stats))
+                        return
+                    }
                     let summary = ResultsStatisticsSummary(solves: request.solves)
                     async let charts = ResultsCharts.shareCharts(solves: request.solves, filters: request.filters)
                     guard let best = try? await summary.bestScores(solves: request.solves) else { return }
@@ -98,13 +106,15 @@ struct StatisticsSharePresentation: View {
                     report = StatisticsShareReport(
                         event: request.event, group: request.group,
                         latestSolveDate: latestSolve.date,
-                        count: "\(summary.validCount) / \(request.solves.count)",
-                        mean: summary.mean, fastest: summary.fastest, slowest: summary.slowest,
-                        averages: summary.kinds.map { kind in
-                            .init(kind: kind, current: ResultsStatisticsSummary.averageText(kind, window: request.solves.prefix(kind.count)),
-                                  best: best[kind] ?? "DNF")
-                        },
-                        charts: preparedCharts
+                        content: .timed(.init(
+                            count: "\(summary.validCount) / \(request.solves.count)",
+                            mean: summary.mean, fastest: summary.fastest, slowest: summary.slowest,
+                            averages: summary.kinds.map { kind in
+                                .init(kind: kind, current: ResultsStatisticsSummary.averageText(kind, window: request.solves.prefix(kind.count)),
+                                      best: best[kind] ?? "DNF")
+                            },
+                            charts: preparedCharts
+                        ))
                     )
                 }
         }
@@ -121,12 +131,21 @@ struct StatisticsShareReport {
     let event: String
     let group: String
     let latestSolveDate: Date
-    let count: String
-    let mean: String
-    let fastest: String
-    let slowest: String
-    let averages: [Average]
-    let charts: StatisticsShareCharts
+    let content: Content
+
+    enum Content {
+        case timed(Timed)
+        case multiBlind(MultiBlindStatistics)
+    }
+
+    struct Timed {
+        let count: String
+        let mean: String
+        let fastest: String
+        let slowest: String
+        let averages: [Average]
+        let charts: StatisticsShareCharts
+    }
 }
 
 struct SolveShareView: View {
@@ -139,7 +158,7 @@ struct SolveShareView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.locale) private var locale
     @State private var showsScramble = false
     @State private var showsSolveList = true
@@ -163,7 +182,10 @@ struct SolveShareView: View {
         result = .average(average, isPersonalBest: isPersonalBest)
     }
 
-    init(statistics: StatisticsShareReport) {
+    private var hasCoverStatusColumn = false
+
+    init(statistics: StatisticsShareReport, hasCoverStatusColumn: Bool) {
+        self.hasCoverStatusColumn = hasCoverStatusColumn
         result = .statistics(statistics)
     }
 
@@ -200,6 +222,11 @@ struct SolveShareView: View {
         return false
     }
 
+    private var supportsCharts: Bool {
+        if case let .statistics(report) = result, case .timed = report.content { return true }
+        return false
+    }
+
     private var previewDescription: String {
         switch result {
         case let .single(solve, isPersonalBest):
@@ -210,13 +237,20 @@ struct SolveShareView: View {
             return ([details.kind.title] + scores + (isPersonalBest ? [language.text("个人最佳", "Personal Best")] : []))
                 .joined(separator: ", ")
         case let .statistics(report):
-            let metrics = [ScrambleCatalog.title(report.event, in: language), report.group, report.count,
-                           report.mean, report.fastest, report.slowest, recordedAt(report.latestSolveDate)]
-            let charts = [
-                showsTrend ? ResultsChartMode.trend.title(language) : nil,
-                showsDistribution ? ResultsChartMode.distribution.title(language) : nil
-            ].compactMap { $0 }
-            return (metrics + charts).joined(separator: ", ")
+            let title = [ScrambleCatalog.title(report.event, in: language), report.group]
+            let date = recordedAt(report.latestSolveDate)
+            switch report.content {
+            case let .multiBlind(stats):
+                let rows = stats.leaders.map { "\($0.rank). \($0.resultText), \($0.score.points)" }
+                return (title + [stats.count, stats.score] + rows + [date]).joined(separator: ", ")
+            case let .timed(stats):
+                let metrics = [stats.count, stats.mean, stats.fastest, stats.slowest, date]
+                let charts = [
+                    showsTrend ? ResultsChartMode.trend.title(language) : nil,
+                    showsDistribution ? ResultsChartMode.distribution.title(language) : nil
+                ].compactMap { $0 }
+                return (title + metrics + charts).joined(separator: ", ")
+            }
         }
     }
     private var exportFolder: URL {
@@ -225,25 +259,51 @@ struct SolveShareView: View {
     private var renderRequest: RenderRequest {
         RenderRequest(includesScramble: showsScramble, hasDiagram: showsScramble && diagram != nil,
                       includesSolveList: supportsSolveList && showsSolveList,
-                      includesTrend: isStatistics && showsTrend, includesDistribution: isStatistics && showsDistribution,
+                      includesTrend: supportsCharts && showsTrend, includesDistribution: supportsCharts && showsDistribution,
                       attempt: attempt, colorScheme: colorScheme)
     }
     private var currentExport: Export? { export?.request == renderRequest ? export : nil }
 
     var body: some View {
+        let alignsToSheet = isStatistics && (UIDevice.current.userInterfaceIdiom == .pad || DuoDisplay.matchesDeviceModel)
         NavigationStack {
-            VStack(spacing: 8) {
-                preview
-                controls
+            Group {
+                if hasCoverStatusColumn {
+                    preview
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .overlay(alignment: .bottomTrailing) {
+                            controls
+                                // Fit the 56pt large controls to the 52pt rail, including their icons.
+                                .scaleEffect(52.0 / 56, anchor: .bottom)
+                                // The sheet starts 8pt inside the screen edge. Center the rail 48pt in.
+                                .frame(width: 2 * (48 - 8))
+                                .padding(.bottom, ContentView.landscapeBottomInset)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .ignoresSafeArea(.container, edges: .trailing)
+                        }
+                } else {
+                    VStack(spacing: 8) {
+                        preview.frame(maxWidth: 360)
+                        controls
+                    }
+                    .frame(maxWidth: alignsToSheet ? .infinity : 360)
+                    .padding(.horizontal, alignsToSheet ? 12 : 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, alignsToSheet ? 14 : 8)
+                    .ignoresSafeArea(.container, edges: alignsToSheet ? .bottom : [])
+                }
             }
-            .frame(maxWidth: 360)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .appBackground()
-            .navigationTitle(isStatistics ? language.text("分享统计", "Share statistics") : language.text("分享成绩", "Share result"))
+            .navigationTitle(hasCoverStatusColumn ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if hasCoverStatusColumn {
+                    ToolbarItem(placement: .principal) {
+                        Text(title).font(.headline)
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(language.text("关闭", "Close")) { dismiss() }
                 }
@@ -326,15 +386,24 @@ struct SolveShareView: View {
         }
     }
 
+    private var title: String {
+        isStatistics ? language.text("分享统计", "Share statistics") : language.text("分享成绩", "Share result")
+    }
+
+    private var actionSize: ControlSize {
+        !hasCoverStatusColumn && verticalSizeClass == .compact ? .regular : .large
+    }
+
     private var controls: some View {
-        HStack(spacing: 12) {
-            if let solve = singleSolve, !solve.scramble.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let layout = hasCoverStatusColumn ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if let solve = singleSolve, solve.multiBlind == nil, RelayProject.from(eventID: solve.event) == nil, !solve.scramble.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 visibilityButton(language.text("显示打乱", "Show scramble"), icon: NavigationIcons.shareScramble, isOn: $showsScramble)
                     .accessibilityIdentifier("solve-share.scramble")
             } else if supportsSolveList {
                 visibilityButton(language.text("显示成绩列表", "Show solve list"), icon: NavigationIcons.shareSolveList, isOn: $showsSolveList)
                     .accessibilityIdentifier("solve-share.solve-list")
-            } else if isStatistics {
+            } else if supportsCharts {
                 visibilityButton(language.text("显示趋势", "Show trend"),
                                  icon: NavigationIcons.shareTrend, isOn: $showsTrend)
                     .accessibilityIdentifier("statistics-share.trend")
@@ -342,7 +411,7 @@ struct SolveShareView: View {
                                  icon: NavigationIcons.shareDistribution, isOn: $showsDistribution)
                     .accessibilityIdentifier("statistics-share.distribution")
             }
-            Spacer(minLength: 0)
+            if !hasCoverStatusColumn { Spacer(minLength: 0) }
 
             Button {
                 guard let currentExport, !isSaving else { return }
@@ -369,7 +438,7 @@ struct SolveShareView: View {
             .accessibilityIdentifier("solve-share.export")
         }
         .buttonBorderShape(.circle)
-        .controlSize(isStatistics && horizontalSizeClass == .compact ? .regular : .large)
+        .controlSize(actionSize)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -390,10 +459,12 @@ struct SolveShareView: View {
     }
 
     private func actionIcon(_ image: UIImage, verticalOffset: CGFloat = 0) -> some View {
-        Image(uiImage: image)
-            // Center the visible strokes of bottom-heavy symbols within the fixed label frame.
-            .offset(y: verticalOffset)
-            .frame(width: 22, height: 22)
+        let side: CGFloat = actionSize == .large ? 26 : 20
+        return Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(width: side, height: side)
+            .offset(y: verticalOffset * side / max(1, image.size.width))
     }
 
     private func saveImage(_ export: Export) async {
@@ -497,7 +568,14 @@ private struct SolveShareCard: View {
                     .padding(.bottom, medalSpacing)
 
                 VStack(spacing: 6) {
-                    ShareCardScore(resultText: solve.resultText, isPersonalBest: isPersonalBest)
+                    if let result = solve.multiBlind {
+                        ShareCardScore(resultText: result.ratio, isPersonalBest: isPersonalBest)
+                        Text(MultiBlind.time(result.adjusted(solve.seconds)) + " · " + (result.penalty == nil
+                            ? language.text("得分 \(result.points)", "Points: \(result.points)") : "DNF"))
+                            .font(.title3.monospacedDigit())
+                    } else {
+                        ShareCardScore(resultText: solve.resultText, isPersonalBest: isPersonalBest)
+                    }
                     Text(recordedAt)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -738,30 +816,45 @@ private struct StatisticsShareCard: View {
             }
             ShareCardFooter()
         }
+        .fixedSize(horizontal: false, vertical: true)
         .shareCardCanvas()
     }
 
     private var statisticsContent: some View {
         VStack(spacing: 14) {
             VStack(spacing: 12) {
-                ShareCardHeader(event: report.event, kind: report.group, language: language)
+                ShareCardHeader(event: report.event, kind: report.group, language: language, wrapsGroup: true)
                 Text(language.text("练习统计", "Practice statistics"))
                     .font(.subheadline.weight(.semibold))
             }
 
-            panel { overview }
-
-            if !report.averages.isEmpty {
-                panel { averages }
-            }
-            if showsTrend {
-                panel {
-                    StatisticsSharePlot(charts: report.charts, mode: .trend, language: language)
+            switch report.content {
+            case let .multiBlind(stats):
+                panel { multiBlindOverview(stats) }
+                if !stats.leaders.isEmpty {
+                    panel {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(language.text("成绩排行", "Rankings"))
+                                .font(.subheadline.weight(.semibold))
+                            MultiBlindRankings(entries: stats.leaders, language: language)
+                        }
+                    }
                 }
-            }
-            if showsDistribution {
-                panel {
-                    StatisticsSharePlot(charts: report.charts, mode: .distribution, language: language)
+            case let .timed(report):
+                panel { overview(report) }
+
+                if !report.averages.isEmpty {
+                    panel { averages(report) }
+                }
+                if showsTrend {
+                    panel {
+                        StatisticsSharePlot(charts: report.charts, mode: .trend, language: language)
+                    }
+                }
+                if showsDistribution {
+                    panel {
+                        StatisticsSharePlot(charts: report.charts, mode: .distribution, language: language)
+                    }
                 }
             }
         }
@@ -774,7 +867,21 @@ private struct StatisticsShareCard: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var overview: some View {
+    private func multiBlindOverview(_ stats: MultiBlindStatistics) -> some View {
+        let green = resultBestColor(for: colorScheme)
+        return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
+            GridRow {
+                metric(language.text("有效 / 总次数", "Valid / Total"), stats.count)
+                metric(language.text("最高得分", "Best score"), stats.score)
+            }
+            GridRow {
+                metric(language.text("最佳成绩 · 还原", "Best result · Solved"), stats.solved, color: green)
+                metric(language.text("最佳成绩 · 用时", "Best result · Time"), stats.time, color: green)
+            }
+        }
+    }
+
+    private func overview(_ report: StatisticsShareReport.Timed) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
             GridRow {
                 metric(language.text("有效 / 总次数", "Valid / Total"), report.count)
@@ -803,7 +910,7 @@ private struct StatisticsShareCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var averages: some View {
+    private func averages(_ report: StatisticsShareReport.Timed) -> some View {
         Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 7) {
             GridRow {
                 Color.clear.frame(height: 1)
@@ -834,29 +941,61 @@ private struct ShareCardHeader: View {
     let event: String
     let kind: String
     let language: AppLanguage
+    var wrapsGroup = false
+
+    private var baseEvent: String { String(event.prefix { $0 != "." }) }
+
+    @ViewBuilder private var icon: some View {
+        if let relay = RelayProject.from(eventID: event) {
+            RelayProjectIcon(project: relay, badge: nil)
+                .frame(width: 28, height: 28)
+                .scaleEffect(0.5)
+                .frame(width: 14, height: 14)
+        } else {
+            Image("Event-\(baseEvent)")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+        }
+    }
 
     var body: some View {
-        let baseEvent = event.split(separator: ".", maxSplits: 1).first.map(String.init) ?? event
         let project = ScrambleCatalog.title(event, in: language)
         let training = ScrambleCatalog.training.first { $0.id == event }?.title(in: language)
         let base = ScrambleCatalog.title(baseEvent, in: language)
         let compactProject = training.map { "\(base) · \($0)" } ?? project
 
-        return HStack(spacing: 6) {
-            Image("Event-\(baseEvent)")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 14, height: 14)
-            ViewThatFits(in: .horizontal) {
-                Text("\(project) · \(kind)").fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                icon
                 Text("\(project) · \(kind)")
-                    .font(.caption2.weight(.medium))
-                    .fixedSize()
-                Text("\(compactProject) · \(kind)")
-                    .minimumScaleFactor(0.8)
             }
-            .font(.caption.weight(.medium))
+            .fixedSize()
+            if wrapsGroup {
+                VStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        icon
+                        ViewThatFits(in: .horizontal) {
+                            Text(project).fixedSize()
+                            Text(compactProject)
+                        }
+                    }
+                    Text(kind)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    icon
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(project) · \(kind)")
+                            .font(.caption2.weight(.medium))
+                            .fixedSize()
+                        Text("\(compactProject) · \(kind)")
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
         }
+        .font(.caption.weight(.medium))
         .foregroundStyle(.primary.opacity(0.7))
         .lineLimit(1)
         .frame(maxWidth: .infinity, minHeight: 18)
@@ -891,6 +1030,12 @@ private func shareReadout(_ resultText: String) -> AttributedString {
     let pieces = resultText.split(separator: ".", maxSplits: 1)
     var text = AttributedString(String(pieces[0]))
     text.font = .system(size: 76, design: .rounded).monospacedDigit()
+    if let slash = text.range(of: "/"), slash.lowerBound > text.startIndex {
+        let previous = text.characters.index(before: slash.lowerBound)
+        text[slash].font = .system(size: 54, design: .rounded)
+        text[slash].baselineOffset = 8
+        text[previous..<slash.upperBound].kern = 4
+    }
     if pieces.count == 2 {
         var fraction = AttributedString("." + pieces[1])
         fraction.font = .system(size: 54, weight: .semibold, design: .rounded).monospacedDigit()

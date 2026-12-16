@@ -12,8 +12,8 @@ Cubegin is a native SwiftUI speedcubing timer for iOS and iPadOS 26 or later. It
 - **Formula hints** — Tap ✨ on the timer to choose a solution method for the current puzzle. Each event and solve group remembers its last method and the order of alternative solutions. Training hints are available for Easy Cross, Easy XCross and F2L.
 - **Record celebrations** — Celebrate the first valid result and new single, Ao5, and Ao12 personal bests in the current solve group. Tap the celebration button next to the solve controls to replay while the result still qualifies.
 - **Results and statistics** — Organize solves into groups, apply +2 or DNF, and review individual attempts, rolling averages, trend charts and time distributions.
-- **Share results** — Share a single solve or an average from its details. Current personal bests get a medal and confetti. For a timed solve, you can also take a screenshot after stopping and tap **Share this solve**. Single-solve images can include the scramble. Average images for Ao50 and smaller can include the full solve list.
-- **Share statistics** — Share the current project's group overview from Statistics. The image can include the trend and time distribution together or individually.
+- **Share results** — Share a single solve or an average from its details. Current personal bests get a medal and confetti. Take a screenshot after stopping the timer, then return from the screenshot preview and tap **Share this solve** or dismiss the prompt with ×. Single-solve images can include the scramble except for relays and Multi-Blind. Average images for Ao50 and smaller can include the full solve list.
+- **Share statistics** — Share the current project's group overview from Statistics. Multi-Blind images include four summary metrics and the top 12 results, including ties. For other events, choose whether to include the trend and time distribution charts independently.
 - **Settings** — Choose the app language and theme, adjust the timer start delay, and turn timer haptics on or off.
 - **DCTimer import** — Open **Settings → Import → Import from DCTimer**. In the file picker, tap Browse and go back to Locations. Open DCTimer² under On My iPhone or On My iPad, then select `spdcube.sqlite`. Groups with new results are selected by default. Tap an event to change it under Standard or Training. Tap Groups to choose a destination. If you tap Import first, the Groups row is highlighted. Choose a destination there, then tap Import again to confirm. Previously imported results stay unchanged. You can undo the latest import and import the same results again, even with iCloud sync enabled.
 
@@ -21,7 +21,9 @@ In **Settings → About**, read the [changelog](CHANGELOG.md) offline or check f
 
 [Development guide](DEVELOPMENT.md) · [GPL-3.0-only](LICENSE)
 
-Optional WCA inspection includes 8- and 12-second voice calls and automatic inspection penalties. Release to enter inspection or start the solve without waiting for the configured hold delay.
+Leaving the app cancels a pending hold or inspection. An active solve includes time spent away. Regular solves and relays stop automatically at 10 hours and save the maximum display time of `9:59:59.999`. Multi-Blind reminders pause in the background. If the limit passes, the entry form opens at 60 minutes when you return. Unsaved attempts cannot be recovered if the app terminates.
+
+Optional WCA inspection includes 8- and 12-second voice calls and automatic inspection penalties. In Settings → Timer → Voice announcements, preview and choose a shared voice for inspection and Multi-Blind. You can turn each set of reminders on or off independently. Previews and reminders use media volume even in Silent mode. Release to enter inspection or start the solve without waiting for the configured hold delay.
 
 On a partially folded iPhone Duo in portrait, the scramble, summary and diagram are above the fold. The timer and its controls are below.
 

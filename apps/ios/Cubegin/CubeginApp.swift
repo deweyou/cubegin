@@ -290,7 +290,9 @@ enum SettingsSync {
     private static let keys = [
         AppLanguage.preferenceKey, AppTheme.preferenceKey, TimerModel.startDelayKey,
         TimerModel.keepTimerScreenOnKey, TimerModel.inspectionKey, TimerModel.trainingInspectionKey,
-        TimerModel.inspectionVoiceKey, TimerModel.hapticsKey, TimerModel.displayKey, TimerModel.entryMethodKey,
+        TimerModel.inspectionVoiceKey, MultiBlind.voiceKey,
+        InspectionVoice.voiceKey, InspectionVoice.inspectionEnabledKey, InspectionVoice.multiBlindEnabledKey,
+        TimerModel.hapticsKey, TimerModel.displayKey, TimerModel.entryMethodKey,
         ResultExtremes.includeDNFPreferenceKey
     ] + TimerSwipeDirection.allCases.map(\.preferenceKey)
 
@@ -344,5 +346,6 @@ enum SettingsSync {
                 defaults.set(value, forKey: key)
             }
         }
+        InspectionVoice.migrate(in: defaults)
     }
 }

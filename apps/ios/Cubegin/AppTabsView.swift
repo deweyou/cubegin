@@ -1,3 +1,4 @@
+import AVFoundation
 import StoreKit
 import SwiftUI
 import UIKit
@@ -210,6 +211,7 @@ struct AppTabsView: View {
         model.started != nil || model.inspectionStarted != nil
     }
     @State private var selection = Destination.initial
+    @State private var screenshotSolveID: Solve.ID?
     @State private var timerIsReady = false
     @State private var mountedTabs: Set<Destination> = []
     @State private var prefetchedResults: (request: ResultsFirstPageRequest, page: SolvePage)?
@@ -324,11 +326,38 @@ struct AppTabsView: View {
                 tabs(sideNavigationInset: nil)
             }
         }
+        .sheet(item: Binding(get: { model.draft }, set: { _ in })) { draft in
+            MultiBlindSheet(seconds: draft.seconds, attempted: draft.attempted, discard: model.discardDraft,
+                            save: model.saveDraft, solved: draft.attempted)
+        }
+        .disabled(model.pendingRelay != nil)
+        .overlay {
+            if let pending = model.pendingRelay {
+                VStack(spacing: 12) {
+                    Text(pending.resultText).font(.title.monospacedDigit())
+                    if let message = model.relaySaveError {
+                        Text(message)
+                        Button(language.text("重试", "Retry")) { model.retryRelaySave() }
+                            .buttonStyle(.borderedProminent)
+                        Button(language.text("放弃本次成绩", "Discard result"), role: .destructive) {
+                            model.discardPendingRelay()
+                        }
+                    } else {
+                        ProgressView(language.text("正在保存成绩…", "Saving result…"))
+                    }
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black.opacity(0.15))
+            }
+        }
         .task(id: model.event) {
             model.refresh()
         }
         .onChange(of: model.event) { _, _ in
-            showSingleResults()
+            resetResultsNavigation()
         }
         .task(id: canPreloadTabs && !mountedTabs.contains(.results) ? resultsFirstPageRequest : nil, priority: .utility) {
             guard canPreloadTabs, !mountedTabs.contains(.results), let request = resultsFirstPageRequest,
@@ -347,7 +376,10 @@ struct AppTabsView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.setCloudForegroundActive(phase == .active)
-            if phase != .active { model.interrupt() }
+            model.setTimerSceneActive(phase == .active)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            model.stopVoicePrompts()
         }
         .onChange(of: shouldKeepScreenOn, initial: true) { _, keepScreenOn in
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
@@ -402,8 +434,7 @@ struct AppTabsView: View {
         }
     }
 
-    private func showSingleResults() {
-        resultsPage = .solves
+    private func resetResultsNavigation() {
         resultsAverageKind = nil
         resultsDetailPath = NavigationPath()
         resultsListReset &+= 1
@@ -413,8 +444,10 @@ struct AppTabsView: View {
     private func selectTab(_ destination: Destination) {
         guard !model.isPressing else { return }
         if destination == .results, selection != .results, lastHandledTimedSolveID != model.lastSavedTimedSolveID {
-            showSingleResults()
+            resultsPage = .solves
+            resetResultsNavigation()
         }
+        if destination != .home { screenshotSolveID = nil }
         selection = destination
     }
 
@@ -435,7 +468,8 @@ struct AppTabsView: View {
             Tab(value: Destination.home) {
                 ContentView(
                     model: model,
-                    isTimerActive: isActive && selection == .home && scenePhase == .active,
+                    isTimerSelected: isActive && selection == .home,
+                    screenshotSolveID: $screenshotSolveID,
                     leadingNavigationWidth: railOnLeft ? railSpace : 0,
                     trailingNavigationWidth: railOnLeft ? 0 : railSpace,
                     navigationInset: sideNavigationInset ?? 0,
@@ -457,6 +491,7 @@ struct AppTabsView: View {
                             listReset: resultsListReset, usesSideNavigation: usesSideNavigation,
                             isReviewContextActive: { isActive && selection == .results && !showsTimingLayout },
                             contentInsets: isSelectingResults ? nil : contentInsets,
+                            hasCoverStatusColumn: isDuoOuterDisplay && !usesSideNavigation,
                             showsResultsList: visibleResultsPage == .solves,
                             showsStatistics: visibleResultsPage == .statistics,
                             isMounted: mountedTabs.contains(.results),
@@ -835,6 +870,7 @@ private struct ResultsView: View {
     let usesSideNavigation: Bool
     let isReviewContextActive: () -> Bool
     let contentInsets: LandscapeContentInsets?
+    let hasCoverStatusColumn: Bool
     let showsResultsList: Bool
     let showsStatistics: Bool
     let isMounted: Bool
@@ -955,7 +991,7 @@ private struct ResultsView: View {
     }
 
     private func averageKinds(for total: Int) -> [SolveAverage] {
-        SolveAverage.allCases.filter { $0.count <= total }
+        model.isMultiBlind ? [] : SolveAverage.allCases.filter { $0.count <= total }
     }
 
     private func resultsListHeader(_ availableKinds: [SolveAverage], selected: SolveAverage?, isLoading: Bool = false) -> some View {
@@ -1036,7 +1072,7 @@ private struct ResultsView: View {
                 }
             }
             .sheet(item: $statisticsToShare) { request in
-                StatisticsSharePresentation(request: request)
+                StatisticsSharePresentation(request: request, hasCoverStatusColumn: hasCoverStatusColumn)
             }
             .onChange(of: model.currentGroup?.id) { _, _ in
                 averageKind = nil
@@ -1062,10 +1098,22 @@ private struct ResultsView: View {
                         }
                         .sharedBackgroundVisibility(.hidden)
                     }
-                    if !usesTopNavigation && canShareStatistics {
+                    if canShareStatistics {
                         ToolbarItem(placement: .topBarTrailing) { statisticsShareButton }
                     }
                 }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if hasCoverStatusColumn, canShareStatistics, detailPath.isEmpty {
+                statisticsShareButton
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    // Keep the button below the cover camera and status indicators, on the rail centerline.
+                    .frame(width: 96, height: 44)
+                    .padding(.top, 168)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .ignoresSafeArea(.container, edges: .trailing)
             }
         }
         .overlay(alignment: .bottom) {
@@ -1262,7 +1310,6 @@ private struct ResultsView: View {
                         projectPicker.frame(maxWidth: .infinity)
                     }
                     viewPicker.frame(maxWidth: .infinity, alignment: .trailing)
-                    if canShareStatistics { statisticsShareButton }
                 }
                 .frame(minHeight: 44)
             } else {
@@ -1281,7 +1328,11 @@ private struct ResultsView: View {
         HStack {
             projectPicker
             Spacer(minLength: 0)
-            if canShareStatistics { statisticsShareButton }
+            if canShareStatistics && !hasCoverStatusColumn {
+                statisticsShareButton
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
         }
         .frame(height: 44)
     }
@@ -1299,8 +1350,6 @@ private struct ResultsView: View {
             NavigationIcons.circularShareLabel
         }
         .tint(.primary)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
         .accessibilityLabel(language.text("分享统计", "Share statistics"))
         .accessibilityIdentifier("statistics.share")
     }
@@ -1453,6 +1502,15 @@ private struct ResultsView: View {
                 Text(language.text("删除后，成绩无法恢复。", "Deleted solves cannot be recovered."))
             }
             .id(appliedListReset)
+        case (.statistics, _) where model.isMultiBlind:
+            Form {
+                MultiBlindSummary(solves: displayedStatistics) { detailPath.append($0) }
+            }
+            .contentMargins(.top, 8, for: .scrollContent)
+            .contentMargins(.leading, contentInsets?.formLeadingMargin, for: .scrollContent)
+            .contentMargins(.trailing, contentInsets?.formTrailingMargin, for: .scrollContent)
+            .listSectionSpacing(12)
+            .id(groupKey)
         case (.statistics, _):
             let group = StatisticsGroup(project: model.event, id: model.currentGroup?.id)
             let solves = displayedStatistics
@@ -1928,6 +1986,23 @@ struct ResultsStatisticsSummary {
     }
 }
 
+func statisticsMetric(_ title: String, value: String, color: Color = .primary) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Text(value)
+            .foregroundStyle(value == "—" ? .secondary : color)
+            .font(.system(.title3, design: .monospaced).weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+        Text(title)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityValue(value)
+}
+
 private struct ResultsOverview: View {
     let solves: [Solve]
     let contentInsets: LandscapeContentInsets?
@@ -1955,10 +2030,10 @@ private struct ResultsOverview: View {
         Form {
             Section {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 16) {
-                    metric(language.text("有效 / 总次数", "Valid / Total"), value: "\(summary.validCount) / \(solves.count)")
-                    metric(language.text("总平均", "Overall mean"), value: summary.mean)
-                    metric(language.text("单次最快", "Fastest single"), value: summary.fastest, color: resultBestColor(for: colorScheme))
-                    metric(language.text("单次最慢", "Slowest single"), value: summary.slowest, color: resultWorstColor(for: colorScheme))
+                    statisticsMetric(language.text("有效 / 总次数", "Valid / Total"), value: "\(summary.validCount) / \(solves.count)")
+                    statisticsMetric(language.text("总平均", "Overall mean"), value: summary.mean)
+                    statisticsMetric(language.text("单次最快", "Fastest single"), value: summary.fastest, color: resultBestColor(for: colorScheme))
+                    statisticsMetric(language.text("单次最慢", "Slowest single"), value: summary.slowest, color: resultWorstColor(for: colorScheme))
                 }
                 .padding(.vertical, 10)
             }
@@ -2036,23 +2111,6 @@ private struct ResultsOverview: View {
         }
     }
 
-    private func metric(_ title: String, value: String, color: Color = .primary) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .foregroundStyle(value == "—" ? .secondary : color)
-                .font(.system(.title3, design: .monospaced).weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value)
-    }
-
     private func comparisonRow(_ title: String, current: String, best: String) -> some View {
         GridRow {
             Text(title)
@@ -2123,6 +2181,9 @@ private struct SolveDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @State private var confirmsDelete = false
+    @State private var relayHistory: RelayScrambles?
+    @State private var editingMultiBlind: Solve?
+    @State private var showsRelayHistory = false
     @State private var sharesSolve = false
     @State private var svg: String?
     @State private var diagramError: String?
@@ -2139,39 +2200,78 @@ private struct SolveDetailsView: View {
                         .accessibilityLabel(language.text("成绩", "Time"))
                         .accessibilityValue(solve.resultText)
                         .accessibilityIdentifier("solve-detail.time")
-                    HStack(spacing: 12) {
-                        Spacer(minLength: 0)
-                        penaltyButton(language.text("无惩罚", "No penalty"), penalty: nil, solve: solve)
-                        penaltyButton("+2", penalty: .plusTwo, solve: solve)
-                        penaltyButton("DNF", penalty: .dnf, solve: solve)
+                    if let result = solve.multiBlind {
+                        LabeledContent(language.text("成功还原", "Solved"), value: result.ratio)
+                            .monospacedDigit()
+                        LabeledContent(language.text("得分", "Points"), value: String(result.points))
+                            .monospacedDigit()
+                        if result.penalties > 0 {
+                            let original = TimerModel.format(solve.seconds)
+                            LabeledContent(language.text("原始用时", "Original time"), value: original)
+                                .monospacedDigit()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(language.text("原始用时", "Original time"))
+                                .accessibilityValue(original)
+                                .accessibilityIdentifier("multi.original")
+                            let added = result.penalties * 2
+                            let penalty = language.text("+\(added)秒", "+\(added)s")
+                            LabeledContent(language.text("罚时", "Penalty"), value: penalty)
+                                .monospacedDigit()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(language.text("罚时", "Penalty"))
+                                .accessibilityValue(penalty)
+                                .accessibilityIdentifier("multi.penalty")
+                        }
+                        Button { editingMultiBlind = solve } label: {
+                            Text(language.text("编辑成绩", "Edit result"))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(model.started != nil)
+                        .accessibilityIdentifier("multi.edit")
+                    } else {
+                        HStack(spacing: 12) {
+                            Spacer(minLength: 0)
+                            penaltyButton(language.text("无惩罚", "No penalty"), penalty: nil, solve: solve)
+                            penaltyButton("+2", penalty: .plusTwo, solve: solve)
+                            penaltyButton("DNF", penalty: .dnf, solve: solve)
+                        }
+                        .disabled(model.started != nil)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     }
-                    .disabled(model.started != nil)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 }
                 Section {
                     LabeledContent(language.text("项目", "Event"), value: ScrambleCatalog.title(solve.event, in: language))
                     groupPicker(solve)
                     LabeledContent(language.text("日期", "Date"), value: solve.date.formatted(.dateTime.year().month().day().hour().minute().second().locale(locale)))
                 }
-                Section {
-                    Text(solve.scramble)
-                        .accessibilityIdentifier("solve-detail.scramble")
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                    ZStack {
-                        if let svg {
-                            SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center)
-                                .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
-                                .accessibilityIdentifier("solve-detail.diagram")
-                        } else if let diagramError {
-                            Text(diagramError).font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            ProgressView()
-                        }
+                if solve.multiBlind != nil || RelayProject.from(eventID: solve.event) != nil {
+                    if relayHistory != nil {
+                        Button(language.text("查看打乱", "Scrambles")) { showsRelayHistory = true }
+                            .accessibilityIdentifier("solve-detail.relay-scrambles")
+                    } else {
+                        Text(solve.scramble).textSelection(.enabled)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 220)
+                } else {
+                    Section {
+                        Text(solve.scramble)
+                            .accessibilityIdentifier("solve-detail.scramble")
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                        ZStack {
+                            if let svg {
+                                SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center)
+                                    .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
+                                    .accessibilityIdentifier("solve-detail.diagram")
+                            } else if let diagramError {
+                                Text(diagramError).font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                ProgressView()
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 220)
+                    }
                 }
             }
         }
@@ -2199,6 +2299,16 @@ private struct SolveDetailsView: View {
                 .accessibilityLabel(language.text("删除这条成绩", "Delete this solve"))
             }
         }
+        .sheet(item: $editingMultiBlind) { solve in
+            if let result = solve.multiBlind {
+                MultiBlindSheet(seconds: solve.seconds, attempted: result.attempted,
+                                save: { model.editMultiBlind(solve.id, solved: $0, penalties: $1) },
+                                solved: result.solved, penalties: result.penalties)
+            }
+        }
+        .sheet(isPresented: $showsRelayHistory) {
+            if let relayHistory { RelayScrambleSheet(batch: relayHistory) }
+        }
         .sheet(isPresented: $sharesSolve) {
             if let solve {
                 SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
@@ -2214,6 +2324,10 @@ private struct SolveDetailsView: View {
         }
         .task(id: solveID) {
             guard let solve else { return }
+            if solve.multiBlind != nil || RelayProject.from(eventID: solve.event) != nil {
+                relayHistory = RelayScrambles(solve: solve)
+                return
+            }
             do {
                 let diagram = try await Engine.diagram(event: solve.event, algorithm: solve.scramble)
                 guard !Task.isCancelled else { return }
@@ -2279,7 +2393,7 @@ private struct SolveDetailsView: View {
 }
 
 // Keep the colored circle compact inside the native swipe control hit region.
-@MainActor private enum GroupSwipeIcons {
+@MainActor enum GroupSwipeIcons {
     static let standaloneDelete = icon("trash", color: .systemRed, horizontalOffset: 0)
     static let edit = icon("pencil", color: .systemBlue, horizontalOffset: 0)
     static let pairedEdit = icon("pencil", color: .systemBlue, horizontalOffset: 8)
@@ -2821,7 +2935,7 @@ private struct SettingsView: View {
     let model: TimerModel
     let contentInsets: LandscapeContentInsets?
     let isSelected: Bool
-    private enum Page: Hashable { case gestures, imports, clearResults, sync, feedback, privacy, changelog }
+    private enum Page: Hashable { case voice, gestures, imports, clearResults, sync, feedback, privacy, changelog }
     @State private var path: [Page] = opensFeedbackForQA ? [.feedback] : []
     @State private var versionTapCount = 0
     @State private var startDelayBeforeEditing: Int?
@@ -2834,7 +2948,9 @@ private struct SettingsView: View {
     @AppStorage(TimerModel.keepTimerScreenOnKey) private var keepsTimerScreenOn = true
     @AppStorage(TimerModel.inspectionKey) private var usesInspection = false
     @AppStorage(TimerModel.trainingInspectionKey) private var usesTrainingInspection = false
-    @AppStorage(TimerModel.inspectionVoiceKey) private var inspectionVoice = InspectionVoice.off
+    @AppStorage(InspectionVoice.multiBlindEnabledKey) private var multiVoiceEnabled = true
+    @AppStorage(InspectionVoice.inspectionEnabledKey) private var inspectionVoiceEnabled = false
+    @AppStorage(InspectionVoice.voiceKey) private var voice = InspectionVoice.female
     @AppStorage(TimerModel.startDelayKey) private var startDelayTenths = TimerModel.defaultStartDelayTenths
     @AppStorage(TimerModel.displayKey) private var timerDisplay = TimerDisplay.realtime
     @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
@@ -2901,15 +3017,30 @@ private struct SettingsView: View {
             Toggle(language.text("训练中启用观察", "Inspection in training"), isOn: trackedSetting(
                 SettingsSync.binding($usesTrainingInspection, key: TimerModel.trainingInspectionKey) { $0 }, as: FeatureSettingValue.trainingInspection
             ))
-            Picker(language.text("观察报时", "Inspection voice"), selection: trackedSetting(
-                SettingsSync.binding($inspectionVoice, key: TimerModel.inspectionVoiceKey) { $0.rawValue }, as: FeatureSettingValue.inspectionVoice
-            )) {
-                ForEach(InspectionVoice.allCases, id: \.self) { voice in
-                    Text(voice.title(in: language)).tag(voice)
-                }
-            }
+            Toggle(language.text("观察报时", "Inspection calls"), isOn: trackedSetting(
+                SettingsSync.binding($inspectionVoiceEnabled, key: InspectionVoice.inspectionEnabledKey) { $0 }
+            ) { .inspectionVoice($0 ? voice : .off) })
             .accessibilityIdentifier("settings.inspection.voice")
         }
+        Toggle(language.text("多盲报时", "Multi-Blind reminders"), isOn: SettingsSync.binding(
+            $multiVoiceEnabled, key: InspectionVoice.multiBlindEnabledKey
+        ) { $0 })
+        .accessibilityIdentifier("settings.multiBlind.voice")
+        cardRowButton {
+            path.append(.voice)
+        } label: {
+            HStack {
+                Text(language.text("语音报时", "Voice announcements"))
+                Spacer()
+                Text(voice.title(in: language)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.timer.voice")
     }
 
     private var syncedStartDelay: Binding<Int> {
@@ -3067,6 +3198,8 @@ private struct SettingsView: View {
             .defaultScrollAnchor(Self.opensAboutForQA ? .bottom : nil, for: .initialOffset)
             .navigationDestination(for: Page.self) { page in
                 switch page {
+                case .voice:
+                    TimerVoiceSettingsView(voice: SettingsSync.binding($voice, key: InspectionVoice.voiceKey) { $0.rawValue })
                 case .gestures: TimerGestureSettingsView()
                 case .imports: ResultsImportView(model: model)
                 case .clearResults: ClearResultsView(model: model)
@@ -3422,6 +3555,93 @@ private struct PrivacySettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sheet(isPresented: $showsPrivacyPolicy) { PrivacyPolicyView() }
+    }
+}
+
+private struct TimerVoiceSettingsView: View {
+    @Binding var voice: InspectionVoice
+    @StateObject private var preview = TimerVoicePlayer()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
+    private var language: AppLanguage { locale.appLanguage }
+
+    var body: some View {
+        Form {
+            CardSection {
+                HStack {
+                    Text(language.text("音色", "Voice"))
+                    Spacer()
+                    Picker(language.text("音色", "Voice"), selection: $voice) {
+                        ForEach([InspectionVoice.male, .female], id: \.self) { option in
+                            Text(option.title(in: language)).tag(option)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 180)
+                    .accessibilityIdentifier("settings.voice.selection")
+                }
+            }
+            CardSection(language.text("观察报时", "Inspection calls")) {
+                ForEach([8, 12], id: \.self) { seconds in
+                    row(language.text("\(seconds) 秒", "\(seconds) seconds"),
+                        clip: voice.inspectionClip(seconds: seconds, language: language))
+                }
+            }
+            CardSection(language.text("多盲报时", "Multi-Blind reminders")) {
+                ForEach(1...6, id: \.self) { index in
+                    let minutes = index * 10
+                    row(language.text("\(minutes) 分钟", "\(minutes) minutes"),
+                        clip: MultiBlindVoice.clip(minutes: minutes, voice: voice, language: language))
+                }
+            }
+        }
+        .appBackground()
+        .navigationTitle(language.text("语音报时", "Voice announcements"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .onChange(of: voice) { preview.stop() }
+        .onChange(of: locale) { preview.stop() }
+        .onChange(of: scenePhase) { if scenePhase != .active { preview.stop() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            preview.stop()
+        }
+        .onDisappear { preview.stop() }
+        .alert(language.text("无法播放语音", "Unable to play audio"), isPresented: $preview.failed) {
+            Button(language.text("好", "OK"), role: .cancel) {}
+        }
+    }
+
+    private func row(_ title: String, clip: String) -> some View {
+        let playing = preview.playing == clip
+        return cardRowButton {
+            preview.toggle(clip)
+        } label: {
+            HStack {
+                Text(title)
+                    .foregroundStyle(playing ? Color.accentColor : .primary)
+                Spacer()
+                Group {
+                    if playing {
+                        Image(systemName: "waveform")
+                            .symbolEffect(.variableColor.cumulative.reversing, options: .repeating.speed(2), isActive: !reduceMotion)
+                            .background { Image(systemName: "waveform").opacity(0.5) }
+                            .font(.title3.weight(.semibold))
+                    } else {
+                        Image(systemName: "play.fill").font(.subheadline)
+                    }
+                }
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(playing ? language.text("播放中", "Playing") : language.text("试听", "Preview"))
+        .accessibilityHint(playing ? language.text("轻点两下停止试听", "Double-tap to stop playback") : "")
+        .accessibilityIdentifier("settings.voice.\(clip)")
     }
 }
 

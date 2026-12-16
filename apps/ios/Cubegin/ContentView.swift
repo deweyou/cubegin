@@ -3,7 +3,10 @@ import WebKit
 
 struct ContentView: View {
     @Bindable var model: TimerModel
-    let isTimerActive: Bool
+    let isTimerSelected: Bool
+    @Binding var screenshotSolveID: Solve.ID?
+    @Environment(\.scenePhase) private var scenePhase
+    private var isTimerActive: Bool { isTimerSelected && scenePhase == .active }
     var leadingNavigationWidth: CGFloat = 0
     var trailingNavigationWidth: CGFloat = 0
     var navigationInset: CGFloat = 0
@@ -40,16 +43,17 @@ struct ContentView: View {
     @State private var timerTouchResumesAt: ContinuousClock.Instant?
     @State private var solveToDelete: Solve?
     @State private var solveToShare: Solve?
-    @State private var screenshotSharePrompt: (solveID: Solve.ID, receivedAt: ContinuousClock.Instant)?
     @State private var manualContext: ManualSolveContext?
+    @State private var showsRelayScrambles = false
     @State private var showsGenerating = false
     @State private var diagramResult: SVGView.RenderResult?
     private var isScrambleReady: Bool {
+        if model.relayScrambles != nil { return !model.busy }
         guard let id = model.scramble?.id else { return false }
         return !model.busy && diagramResult?.requestID == id
     }
     private var isPreparingScramble: Bool {
-        model.busy || (model.scramble != nil && !isScrambleReady)
+        model.draft == nil && (model.busy || (model.scramble != nil && !isScrambleReady))
     }
     @State private var confettiBurst: TimerConfettiBurst?
     @State private var showsCelebrationToast = false
@@ -77,17 +81,22 @@ struct ContentView: View {
     private var usesTopNavigation: Bool {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
     }
-    private var canUseTimerInput: Bool {
-        isTimerActive && !showsProjectList && assistScramble == nil && solveToDelete == nil
-            && manualContext == nil && solveToShare == nil
+    private var canUseTimerInput: Bool { isTimerActive && !hasTimerOverlay }
+    private var hasTimerOverlay: Bool {
+        showsProjectList || showsRelayScrambles || assistScramble != nil || solveToDelete != nil
+            || manualContext != nil || solveToShare != nil
     }
     private var canUseTimerTouch: Bool {
         canUseTimerInput && (timerTouchResumesAt.map { ContinuousClock.now >= $0 } ?? true)
     }
+    // The system screenshot editor can interrupt input while the same result remains selected.
     private var shareableTimedSolve: Solve? {
-        guard canUseTimerInput, !showsTimingLayout, !model.isPressing, model.error == nil,
-              let solve = model.lastSolve, model.lastSavedTimedSolveID == solve.id else { return nil }
+        guard !showsTimingLayout, let solve = model.lastSolve, model.lastSavedTimedSolveID == solve.id,
+              solve.event == model.event, ResultsGroupKey(solve).id == model.currentGroup?.id else { return nil }
         return solve
+    }
+    private var showsScreenshotShare: Bool {
+        screenshotSolveID != nil && screenshotSolveID == shareableTimedSolve?.id
     }
 
     private var presentedCelebration: SolveCelebration? {
@@ -164,8 +173,7 @@ struct ContentView: View {
             hasTimerKeyboardFocus = active && assistScramble == nil
             if !active {
                 if assistScramble?.placement == .foldedPanel { closeFoldedAssist() }
-                model.cancelPress()
-                model.endInspection()
+                model.cancelTimerPreparation()
                 isInTimerCancelZone = false
             }
         }
@@ -195,18 +203,21 @@ struct ContentView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
-            guard let solve = shareableTimedSolve else { return }
-            screenshotSharePrompt = (solve.id, .now)
+            guard isTimerSelected, scenePhase != .background, !hasTimerOverlay, !model.isPressing,
+                  model.error == nil, let solve = shareableTimedSolve else { return }
+            screenshotSolveID = solve.id
         }
         .onChange(of: shareableTimedSolve?.id) { _, solveID in
-            if screenshotSharePrompt?.solveID != solveID { screenshotSharePrompt = nil }
+            if screenshotSolveID != solveID { screenshotSolveID = nil }
         }
-        .task(id: screenshotSharePrompt?.receivedAt) {
-            guard screenshotSharePrompt != nil else { return }
-            do { try await Task.sleep(for: .seconds(5)) }
-            catch { return }
-            guard !Task.isCancelled else { return }
-            screenshotSharePrompt = nil
+        .sheet(isPresented: $showsRelayScrambles, onDismiss: resumeTimerInput) {
+            if let batch = model.relayScrambles {
+                let attempts = model.isMultiBlind ? Binding(
+                    get: { model.attempts },
+                    set: { model.resizeBatch($0) }
+                ) : nil
+                RelayScrambleSheet(batch: batch, attempts: attempts)
+            }
         }
         .sheet(item: $solveToShare, onDismiss: resumeTimerInput) { solve in
             SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
@@ -246,7 +257,7 @@ struct ContentView: View {
         }
         .onChange(of: entryMethod) { _, method in
             if method == .manual {
-                if !isTiming { model.interrupt() }
+                if !isTiming { model.cancelTimerPreparation() }
                 isInTimerCancelZone = false
             } else {
                 setManualContext(nil)
@@ -301,24 +312,41 @@ struct ContentView: View {
     }
 
     private var screenshotShareToast: some View {
-        Group {
-            if let solve = shareableTimedSolve, screenshotSharePrompt?.solveID == solve.id {
-                Button {
-                    screenshotSharePrompt = nil
-                    solveToShare = solve
-                } label: {
-                    Label(language.text("分享这条成绩", "Share this solve"), systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                        .offset(y: -1.5)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .accessibilityIdentifier("timer.screenshot-share")
-                .transition(.opacity)
+        HStack(spacing: 0) {
+            Button {
+                guard let solve = shareableTimedSolve, screenshotSolveID == solve.id else { return }
+                screenshotSolveID = nil
+                solveToShare = solve
+            } label: {
+                Label(language.text("分享这条成绩", "Share this solve"), systemImage: "square.and.arrow.up")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityIdentifier("timer.screenshot-share")
+            Divider().frame(height: 16)
+            Button {
+                screenshotSolveID = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 10)
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(language.text("关闭分享提示", "Dismiss share prompt"))
+            .accessibilityIdentifier("timer.screenshot-share.dismiss")
+            // Keep the 44 pt hit target while trimming the capsule's trailing space.
+            .padding(.trailing, -6)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenshotSharePrompt?.receivedAt)
+        .buttonStyle(.plain)
+        .glassEffect(.regular, in: .capsule)
+        .transition(.opacity)
     }
 
     private func cancelHint(atLowerDisplay: Bool) -> some View {
@@ -453,6 +481,11 @@ struct ContentView: View {
         }
     }
 
+    private var expandedRelayCount: Int? {
+        guard let batch = model.relayScrambles, !model.hasSolvesInCurrentGroup else { return nil }
+        return batch.count
+    }
+
     private func foldedPortraitPage(frame: CGRect, timerFrame: CGRect, fold: CGRect) -> some View {
         let padding: CGFloat = 20
         let foldClearance: CGFloat = 8
@@ -471,19 +504,25 @@ struct ContentView: View {
                 currentScramble(width: width)
                     .frame(width: width, height: formulaHeight)
 
-                HStack(alignment: .bottom, spacing: footerSpacing) {
-                    Color.clear
-                        .frame(width: summaryWidth, height: footerHeight)
-                        .overlay(alignment: .bottomLeading) {
-                            TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration)
-                                .frame(width: summaryWidth, alignment: .leading)
+                Group {
+                    if let expandedRelayCount {
+                        RelayScrambleButton(expandedCount: expandedRelayCount) { showsRelayScrambles = true }
+                    } else {
+                        HStack(alignment: .bottom, spacing: footerSpacing) {
+                            Color.clear
+                                .frame(width: summaryWidth, height: footerHeight)
+                                .overlay(alignment: .bottomLeading) {
+                                    TimerSummary(model: model, height: footerHeight, scoreCelebration: scoreCelebration)
+                                        .frame(width: summaryWidth, alignment: .leading)
+                                }
+                            scrambleDiagram()
+                                .frame(width: max(0, width - summaryWidth - footerSpacing), height: footerHeight)
                         }
-                    scrambleDiagram()
-                        .frame(width: max(0, width - summaryWidth - footerSpacing), height: footerHeight)
+                    }
                 }
                 .frame(width: width, height: footerHeight)
             }
-            .allowsHitTesting(false)
+            .allowsHitTesting(model.relayScrambles != nil)
             .frame(width: frame.width, height: upperHeight, alignment: .bottom)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.03)) { content in
                 content
@@ -586,7 +625,7 @@ struct ContentView: View {
         let columnsWidth = max(2, layoutWidth - 2 * edgePadding - columnSpacing)
         let scrambleWidth = columnsWidth * (landscapeContentInsets?.scrambleColumnFraction ?? 0.55)
         let timerWidth = columnsWidth - scrambleWidth
-        let columnsHeight = max(1, timerFrame.height - columnsTop - Self.landscapeBottomInset)
+        let columnsHeight = max(1, timerFrame.height - columnsTop - Self.landscapeBottomInset - sharePromptClearance)
         let diagramWidth = scrambleWidth * 0.72
         let diagramAspectRatio = model.scramble?.diagramAspectRatio ?? (4.0 / 3)
         let diagramHeight = min(columnsHeight * 0.34, diagramWidth / CGFloat(diagramAspectRatio))
@@ -616,13 +655,13 @@ struct ContentView: View {
 
             HStack(spacing: columnSpacing) {
                 LandscapeScrambleLayout {
-                    if !showsTimingLayout {
+                    if !showsTimingLayout && model.relayScrambles == nil {
                         currentScramble(width: scrambleWidth, fontScale: 1.1)
                     }
                     scrambleDiagram(alignment: .center)
                         .frame(width: diagramWidth, height: diagramHeight)
                         .opacity(showsTimingLayout ? 0 : 1)
-                        .allowsHitTesting(false)
+                        .allowsHitTesting(model.relayScrambles != nil)
                         .accessibilityHidden(showsTimingLayout)
                 }
                 .frame(width: scrambleWidth, height: columnsHeight)
@@ -699,7 +738,8 @@ struct ContentView: View {
         let footerWidth = max(0, contentWidth - footerSpacing)
         let summaryWidth = min(144, footerWidth * 0.46)
         let diagramWidth = footerWidth - summaryWidth
-        let diagramClearance: CGFloat = model.lastSolve == nil ? 68 : max(68, 14 + compactControlSize + diagramBottomPadding + 8)
+        let footerInset = diagramBottomPadding + sharePromptClearance
+        let diagramClearance: CGFloat = model.lastSolve == nil ? 68 : max(68, 14 + compactControlSize + footerInset + 8)
         let diagramHeight = max(0, min(180, height / 2 - timerNumberHeight / 2 - diagramClearance))
 
         let diagramAspectRatio = CGFloat(model.scramble?.diagramAspectRatio ?? (4.0 / 3))
@@ -722,10 +762,13 @@ struct ContentView: View {
         let timerHorizontalPadding: CGFloat = 12
         let availableRecentHalfHeight = height / 2 - max(
             topClearance + controlsHeight + controlSpacing + formulaHeight,
-            diagramHeight + diagramBottomPadding
+            diagramHeight + footerInset
         )
         let recentRowHeight = max(compactRecentRowHeight,
                                   min(preferredRecentRowHeight, (availableRecentHalfHeight / recentColumnHalfRows).rounded(.down)))
+        // Center the idle digits between the project controls and the scramble button.
+        let relayLift = model.relayScrambles != nil && !showsTimingLayout && !isPad && height > width
+            ? (RelayScrambleButton.minimumSide + diagramBottomPadding - topClearance - controlsHeight) / 2 : 0
         let fitsRecentResults = (isPad || usesDuoWideLayout)
             && timerWidth - sideWidth >= longestTimerWidth(parts: longestTimeParts, fontSize: timerFontSize)
                 + 2 * timerHorizontalPadding
@@ -750,8 +793,16 @@ struct ContentView: View {
                 .frame(height: height, alignment: .top)
             }
 
-            HStack(alignment: .bottom, spacing: footerSpacing) {
-                if !showsTimingLayout && summaryHeight > 0 {
+            HStack(alignment: model.relayScrambles == nil ? .bottom : .center, spacing: footerSpacing) {
+                if let expandedRelayCount {
+                    RelayScrambleButton(expandedCount: expandedRelayCount) { showsRelayScrambles = true }
+                } else if model.relayScrambles != nil {
+                    TimerSummary(model: model, height: summaryHeight, scoreCelebration: scoreCelebration,
+                                 textSize: usesLargeSummary ? .large : .compact)
+                        .frame(width: summaryWidth, alignment: .leading)
+                    RelayScrambleButton(multiBlindCount: model.isMultiBlind ? model.attempts : nil) { showsRelayScrambles = true }
+                        .frame(width: diagramWidth, alignment: .trailing)
+                } else if !showsTimingLayout && summaryHeight > 0 {
                     Color.clear
                         .frame(width: summaryWidth, height: summaryHeight)
                         .overlay(alignment: .bottomLeading) {
@@ -761,13 +812,16 @@ struct ContentView: View {
                                 .opacity(usesLargeSummary ? 0.8 : 1)
                         }
                 }
-                scrambleDiagram()
-                    .frame(width: diagramWidth, height: diagramHeight)
+                if model.relayScrambles == nil {
+                    standardDiagram()
+                        .frame(width: diagramWidth, height: diagramHeight)
+                }
             }
-            .padding(.bottom, diagramBottomPadding)
+            .frame(width: contentWidth, alignment: .trailing)
+            .padding(.bottom, footerInset)
             .frame(height: height, alignment: .bottom)
             .opacity(showsTimingLayout || diagramHeight == 0 ? 0 : 1)
-            .allowsHitTesting(false)
+            .allowsHitTesting(model.relayScrambles != nil)
             .accessibilityHidden(showsTimingLayout || diagramHeight == 0)
 
             if fitsRecentResults && !showsTimingLayout {
@@ -778,12 +832,12 @@ struct ContentView: View {
 
             timerDisplay(fontSize: timerFontSize, numberHeight: timerNumberHeight)
                 .frame(width: fitsRecentResults && !showsTimingLayout ? timerWidth - sideWidth : timerWidth)
-                .offset(x: timerFrame.midX - frame.midX, y: timerFrame.midY - frame.midY)
+                .offset(x: timerFrame.midX - frame.midX, y: timerFrame.midY - frame.midY - relayLift)
         }
         .frame(height: height)
         .overlay(alignment: .bottom) {
             timerBottomToast
-                .padding(.bottom, screenshotSharePrompt == nil ? 24 : 14)
+                .padding(.bottom, showsScreenshotShare ? 14 : 24)
         }
         .padding(.horizontal, horizontalPadding)
         .frame(maxWidth: maximumWidth)
@@ -800,8 +854,10 @@ struct ContentView: View {
                 average.summarize(recent[index..<(index + average.count)]).mean.map(TimerModel.format) ?? "DNF"
             }
             HStack(alignment: .top, spacing: 0) {
-                recentResultColumn("ao5", values: averages, rowHeight: rowHeight, valueFont: valueFont, alignment: .leading)
-                    .frame(width: columnWidth, alignment: .leading)
+                if !model.isMultiBlind {
+                    recentResultColumn("ao5", values: averages, rowHeight: rowHeight, valueFont: valueFont, alignment: .leading)
+                        .frame(width: columnWidth, alignment: .leading)
+                }
                 Spacer(minLength: 0)
                 recentResultColumn("single", values: singles, rowHeight: rowHeight, valueFont: valueFont, alignment: .trailing)
                     .frame(width: columnWidth, alignment: .trailing)
@@ -868,7 +924,7 @@ struct ContentView: View {
     private func manualEntryForm(_ context: ManualSolveContext, close: (() -> Void)? = nil) -> some View {
         ManualSolveEntryView(save: { milliseconds, penalty in
             model.saveManualSolve(milliseconds: milliseconds, penalty: penalty, context: context)
-        }, close: close)
+        }, close: close, isMultiBlind: model.isMultiBlind)
     }
 
     private func openManualEntry() {
@@ -955,7 +1011,7 @@ struct ContentView: View {
                     Text(language.text("生成中…", "Generating…"))
                         .foregroundStyle(.secondary)
                 }
-            } else {
+            } else if model.relayScrambles == nil {
                 scrambleFormula(width: width, fontScale: fontScale)
             }
         }
@@ -963,7 +1019,17 @@ struct ContentView: View {
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { scrambleFrame = $0 }
     }
 
+    @ViewBuilder
     private func scrambleDiagram(alignment: SVGView.ContentAlignment = .bottomTrailing) -> some View {
+        if model.relayScrambles != nil {
+            RelayScrambleButton(multiBlindCount: model.isMultiBlind ? model.attempts : nil) { showsRelayScrambles = true }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment == .center ? .center : .bottomTrailing)
+        } else {
+            standardDiagram(alignment: alignment)
+        }
+    }
+
+    private func standardDiagram(alignment: SVGView.ContentAlignment = .bottomTrailing) -> some View {
         let showsDiagram = isScrambleReady && diagramResult?.isDisplayed == true
         return SVGView(request: model.scramble.map(SVGView.Request.init),
                        nextRequest: model.nextScramble.map(SVGView.Request.init), alignment: alignment,
@@ -1055,26 +1121,44 @@ struct ContentView: View {
         return TimelineView(.animation(minimumInterval: displayDuringSolve == .seconds ? 0.1 : 0.03,
                                 paused: !isTiming)) { _ in
             let readout = timerReadoutContent(fontSize: fontSize)
-            timerText(readout, crown: crown)
-                .foregroundStyle(color)
-                .contentTransition(.identity)
-                .lineLimit(1)
-                .minimumScaleFactor(minimumScale)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .accessibilityLabel(actionTitle)
-                .accessibilityValue((isTiming ? nil : model.lastSolve?.resultText) ?? String(readout.characters))
-                .accessibilityHint(crown.flatMap { SolveCelebration.toastTitle(for: [$0], in: language) } ?? "")
-                .accessibilityIdentifier("timer.readout")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction {
-                    if entersManually {
-                        openManualEntry()
-                    } else if isTiming || isScrambleReady {
-                        model.activateAccessibleTimer()
+            let finished = isTiming ? nil : model.lastSolve
+            let multiTime = finished.flatMap { solve in
+                solve.multiBlind.map { TimerModel.format($0.adjusted(solve.seconds)) }
+            }
+            let value = multiTime.map { String(readout.characters) + " " + $0 }
+                ?? finished?.resultText ?? String(readout.characters)
+            Group {
+                if let multiTime {
+                    VStack(spacing: 2) {
+                        timerText(readout, crown: crown)
+                        Text(multiTime)
+                            .font(.system(size: fontSize * 0.31, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
+                    .accessibilityElement(children: .ignore)
+                } else {
+                    timerText(readout, crown: crown)
                 }
+            }
+            .foregroundStyle(color)
+            .contentTransition(.identity)
+            .lineLimit(1)
+            .minimumScaleFactor(minimumScale)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .accessibilityLabel(actionTitle)
+            .accessibilityValue(value)
+            .accessibilityHint(crown.flatMap { SolveCelebration.toastTitle(for: [$0], in: language) } ?? "")
+            .accessibilityIdentifier("timer.readout")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                if entersManually {
+                    openManualEntry()
+                } else if isTiming || isScrambleReady {
+                    model.activateAccessibleTimer()
+                }
+            }
         }
         .allowsHitTesting(false)
     }
@@ -1105,11 +1189,18 @@ struct ContentView: View {
             let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
             return timerReadout(seconds, fontSize: fontSize, showsPlus: false)
         }
+        if let draft = model.draft {
+            return timerReadout(draft.seconds, fontSize: fontSize, showsPlus: false)
+        }
         return finishedTimerReadout(model.lastSolve, fontSize: fontSize,
                                     showsPlus: UIDevice.current.userInterfaceIdiom == .pad)
     }
 
     private func finishedTimerReadout(_ solve: Solve?, fontSize: CGFloat, showsPlus: Bool) -> AttributedString {
+        if let solve, let result = solve.multiBlind {
+            let title = (solve.penalty == .dnf ? "DNF " : "") + result.ratio
+            return AttributedString(title, attributes: AttributeContainer.font(.system(size: fontSize * 0.64, design: .rounded)))
+        }
         if solve?.penalty == .dnf {
             return AttributedString("DNF", attributes: AttributeContainer.font(.system(size: fontSize, design: .rounded)))
         }
@@ -1136,10 +1227,12 @@ struct ContentView: View {
                 let leadingOffset = offsetStep * (celebration == nil ? 1 : 1.5)
 
                 HStack(spacing: 0) {
-                    penaltyButton("+2", label: language.text("加两秒", "Add two seconds"),
-                                  penalty: .plusTwo, solve: solve, horizontalOffset: leadingOffset)
-                    penaltyButton("DNF", label: language.text("标记成绩无效", "Mark as did not finish"),
-                                  penalty: .dnf, solve: solve, horizontalOffset: leadingOffset - offsetStep)
+                    if solve.multiBlind == nil {
+                        penaltyButton("+2", label: language.text("加两秒", "Add two seconds"),
+                                      penalty: .plusTwo, solve: solve, horizontalOffset: leadingOffset)
+                        penaltyButton("DNF", label: language.text("标记成绩无效", "Mark as did not finish"),
+                                      penalty: .dnf, solve: solve, horizontalOffset: leadingOffset - offsetStep)
+                    }
                     Button(role: .destructive) {
                         guard model.canPerformPostSolveAction(for: solve.id) else { return }
                         model.cancelPress()
@@ -1233,7 +1326,8 @@ struct ContentView: View {
     }
 
     private func scrambleFormula(width: CGFloat, fontScale: CGFloat) -> some View {
-        let algorithm = model.scramble?.algorithm ?? language.text("准备你的下一次挑战", "Ready for your next solve")
+        let placeholder = language.text("准备你的下一次挑战", "Ready for your next solve")
+        let algorithm = model.scramble?.algorithm ?? placeholder
         let preservesMegaminxRows = model.mode == .standard && model.event == "minx"
         let alignsMegaminxRows = preservesMegaminxRows && model.scramble != nil
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -1365,9 +1459,11 @@ struct ContentView: View {
         }
     }
 
+    private var sharePromptClearance: CGFloat { showsScreenshotShare ? 44 + 10 : 0 }
+
     @ViewBuilder
     private var timerBottomToast: some View {
-        if screenshotSharePrompt != nil {
+        if showsScreenshotShare {
             screenshotShareToast
         } else {
             celebrationToast
@@ -1855,7 +1951,36 @@ private struct TimerSummary: View {
     var body: some View {
         let solves = model.groupSolves
         if !solves.isEmpty {
-            summary(for: solves)
+            if model.isMultiBlind {
+                multiBlindSummary(for: solves)
+            } else {
+                summary(for: solves)
+            }
+        }
+    }
+
+    private func rowSize(rows: CGFloat) -> (font: CGFloat, height: CGFloat) {
+        let preferredSize = textSize == .large ? largeFontSize : preferredFontSize
+        let maximumRowHeight = textSize == .compact ? 20 : preferredSize / 0.76
+        let rowHeight = min(maximumRowHeight, height / rows)
+        let fontSize = min(preferredSize, rowHeight * 0.76)
+        return (fontSize, rowHeight)
+    }
+
+    private func multiBlindSummary(for solves: [Solve]) -> some View {
+        let language = locale.appLanguage
+        let valid = solves.compactMap(MultiBlind.Entry.init)
+        let best = valid.min { $0.score < $1.score }
+        let size = rowSize(rows: 3)
+        return VStack(spacing: 0) {
+            row(nil, value: "\(valid.count.formatted()) / \(solves.count.formatted())",
+                accessibilityName: language.text("有效成绩次数 / 总次数", "Valid solves / Total attempts"),
+                id: "count", fontSize: size.font, height: size.height)
+            row("best", value: best?.resultText ?? "—", accessibilityName: language.text("最佳成绩", "Best result"),
+                id: "best", fontSize: size.font, height: size.height)
+            row("score", value: best.map { String($0.score.points) } ?? "—",
+                accessibilityName: language.text("最高得分", "Best score"),
+                id: "score", fontSize: size.font, height: size.height)
         }
     }
 
@@ -1887,11 +2012,7 @@ private struct TimerSummary: View {
             }
         }
 
-        let preferredSize = textSize == .large ? largeFontSize : preferredFontSize
-        let maximumRowHeight = textSize == .compact ? 20 : preferredSize / 0.76
-        let rowHeight = min(maximumRowHeight, height / (twoColumns ? 3 : 6))
-        let fontSize = min(preferredSize, rowHeight * 0.76)
-
+        let (fontSize, rowHeight) = rowSize(rows: twoColumns ? 3 : 6)
         let overall = VStack(spacing: 0) {
             row(nil, value: "\(validCount.formatted()) / \(solves.count.formatted())",
                 accessibilityName: language.text("有效成绩次数 / 总次数", "Valid solves / Total attempts"),
@@ -2333,13 +2454,17 @@ struct EventPicker: View {
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
     var body: some View {
-        Self.projectButton(event: model.event, language: language, large: large, titleWidthLimit: titleWidthLimit,
+        Self.projectButton(event: model.event, relay: model.selectedRelay, language: language, large: large, titleWidthLimit: titleWidthLimit,
                            minimumTargetWidth: minimumTargetWidth, minimumTargetHeight: minimumTargetHeight) {
             guard !model.isPressing else { return }
             isPresented = true
         }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            EventSelectionPanel(selectedEvent: model.event, language: language, maximumPopoverHeight: maximumPopoverHeight) { mode, event in
+            EventSelectionPanel(selectedEvent: model.event, language: language, selectedRelay: model.selectedRelay,
+                                maximumPopoverHeight: maximumPopoverHeight, onRelaySelection: { project in
+                isPresented = false
+                model.selectRelay(project)
+            }) { mode, event in
                 isPresented = false
                 model.mode = mode
                 model.eventSelection = event
@@ -2347,29 +2472,37 @@ struct EventPicker: View {
         }
     }
 
-    static func projectButton(event: String, language: AppLanguage, large: Bool,
+    static func projectButton(event: String, relay: RelayProject? = nil, language: AppLanguage, large: Bool,
                               titleWidthLimit: CGFloat? = nil, minimumTargetWidth: CGFloat = minimumButtonWidth,
                               minimumTargetHeight: CGFloat = 44, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            projectMenuLabel(event: event, language: language, large: large, titleWidthLimit: titleWidthLimit)
+            projectMenuLabel(event: event, relay: relay, language: language, large: large, titleWidthLimit: titleWidthLimit)
                 .frame(minWidth: minimumTargetWidth, minHeight: minimumTargetHeight, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .controlSize(large ? .regular : .small)
         .accessibilityLabel(language.text("打乱项目", "Event"))
-        .accessibilityValue(ScrambleCatalog.title(event, in: language))
+        .accessibilityValue(relay?.accessibilityTitle(in: language) ?? ScrambleCatalog.title(event, in: language))
     }
 
-    private static func projectMenuLabel(event: String, language: AppLanguage, large: Bool, titleWidthLimit: CGFloat?) -> some View {
+    private static func projectMenuLabel(event: String, relay: RelayProject?, language: AppLanguage, large: Bool, titleWidthLimit: CGFloat?) -> some View {
         let iconID = String(event.prefix { $0 != "." })
         return HStack(spacing: 6) {
-            Image("Event-\(iconID)")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
-            if titleWidthLimit != 0, let title = ScrambleCatalog.trainingSelectionTitle(event, in: language) {
+            if let relay {
+                RelayProjectIcon(project: relay, badge: relay.badgeCount)
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
+            } else {
+                Image("Event-\(iconID)")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
+            }
+            let label = relay?.title(in: language, includeCount: relay?.badgeCount == nil)
+                ?? ScrambleCatalog.trainingSelectionTitle(event, in: language)
+            if titleWidthLimit != 0, let title = label {
                 Text(title)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -2392,20 +2525,28 @@ struct EventSelectionPanel: View {
     let standardTitle: String
     let onSelect: (ScrambleMode, String) -> Void
     private let selectedMode: ScrambleMode
-    @State private var browsingMode: ScrambleMode
+    let selectedRelay: RelayProject?
+    let onRelaySelection: ((RelayProject?) -> Void)?
+    let modePrefix: String
+    @State private var browsingMode: ScrambleMode?
     @State private var expandedTrainingGroups: Set<String>
 
-    init(selectedEvent: String?, language: AppLanguage, standardTitle: String? = nil,
+    init(selectedEvent: String?, language: AppLanguage, standardTitle: String? = nil, selectedRelay: RelayProject? = nil,
+         modePrefix: String = "event",
          maximumPopoverHeight: CGFloat = EventPicker.defaultPopoverHeight,
+         onRelaySelection: ((RelayProject?) -> Void)? = nil,
          onSelect: @escaping (ScrambleMode, String) -> Void) {
         self.selectedEvent = selectedEvent
+        self.selectedRelay = selectedRelay
+        self.onRelaySelection = onRelaySelection
+        self.modePrefix = modePrefix
         self.standardTitle = standardTitle ?? ScrambleMode.standard.title(in: language)
         self.language = language
         self.maximumPopoverHeight = maximumPopoverHeight
         self.onSelect = onSelect
         let training = ScrambleCatalog.training.first { $0.id == selectedEvent }
         selectedMode = training == nil ? .standard : .training
-        _browsingMode = State(initialValue: selectedMode)
+        _browsingMode = State(initialValue: selectedRelay == nil ? selectedMode : nil)
         _expandedTrainingGroups = State(initialValue: training.map { [$0.group(in: language)] } ?? [])
     }
 
@@ -2416,32 +2557,42 @@ struct EventSelectionPanel: View {
                     CapsuleSegmentButton(mode == .standard ? standardTitle : mode.title(in: language), isSelected: mode == browsingMode) {
                         browsingMode = mode
                     }
-                    .accessibilityIdentifier("event.mode.\(mode.rawValue)")
+                    .accessibilityIdentifier("\(modePrefix).mode.\(mode.rawValue)")
+                }
+                if onRelaySelection != nil {
+                    CapsuleSegmentButton(language.text("连拧", "Relay"), isSelected: browsingMode == nil) {
+                        browsingMode = nil
+                    }
+                    .accessibilityIdentifier("event.mode.relay")
                 }
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
-            ScrollViewReader { scroll in
-                List {
-                    if browsingMode == .standard {
-                        ForEach(ScrambleCatalog.standard, content: projectRow)
-                    } else {
-                        ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
-                            trainingGroupRow(group)
-                            if expandedTrainingGroups.contains(group) {
-                                ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
-                                    projectRow(choice)
-                                        .padding(.leading, 16)
+            if browsingMode == nil, let onRelaySelection {
+                RelayProjectList(language: language, selected: selectedRelay, onSelect: onRelaySelection)
+            } else {
+                ScrollViewReader { scroll in
+                    List {
+                        if browsingMode == .standard {
+                            ForEach(ScrambleCatalog.standard.filter { onRelaySelection != nil || $0.id != MultiBlind.event }) { projectRow($0, mode: .standard) }
+                        } else {
+                            ForEach(ScrambleCatalog.trainingGroups(in: language), id: \.self) { group in
+                                trainingGroupRow(group)
+                                if expandedTrainingGroups.contains(group) {
+                                    ForEach(ScrambleCatalog.training.filter { $0.group(in: language) == group }) { choice in
+                                        projectRow(choice, mode: .training)
+                                            .padding(.leading, 16)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                .id(browsingMode)
-                .listStyle(.plain)
-                .onAppear {
-                    if browsingMode == selectedMode, let selectedEvent {
-                        scroll.scrollTo(selectedEvent, anchor: .center)
+                    .id(browsingMode)
+                    .listStyle(.plain)
+                    .onAppear {
+                        if browsingMode == selectedMode, let selectedEvent {
+                            scroll.scrollTo(selectedEvent, anchor: .center)
+                        }
                     }
                 }
             }
@@ -2476,9 +2627,9 @@ struct EventSelectionPanel: View {
         .accessibilityValue(isExpanded ? language.text("已展开", "Expanded") : language.text("已折叠", "Collapsed"))
     }
 
-    private func projectRow(_ choice: ScrambleChoice) -> some View {
+    private func projectRow(_ choice: ScrambleChoice, mode: ScrambleMode) -> some View {
         Button {
-            onSelect(browsingMode, choice.id)
+            onSelect(mode, choice.id)
         } label: {
             HStack {
                 Text(choice.title(in: language))

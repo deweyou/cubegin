@@ -25,7 +25,11 @@ RESULTSSYNC = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; pat
 RESULTSSYNCBUILD = {isa = PBXBuildFile; fileRef = RESULTSSYNC; };
 RESULTSDATABASE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultsDatabase.swift; sourceTree = "<group>"; };
 RESULTSDATABASEBUILD = {isa = PBXBuildFile; fileRef = RESULTSDATABASE; };
+RELAY = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayProjects.swift; sourceTree = "<group>"; };
+MULTIBLIND = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiBlind.swift; sourceTree = "<group>"; };
 F3 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+RELAYBUILD = {isa = PBXBuildFile; fileRef = RELAY; };
+MULTIBLINDBUILD = {isa = PBXBuildFile; fileRef = MULTIBLIND; };
 B3 = {isa = PBXBuildFile; fileRef = F3; };
 MANUALSOLVE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualSolveEntryView.swift; sourceTree = "<group>"; };
 MANUALSOLVEBUILD = {isa = PBXBuildFile; fileRef = MANUALSOLVE; };
@@ -51,9 +55,9 @@ LAUNCHSCREEN = {isa = PBXFileReference; lastKnownFileType = file.storyboard; pat
 LAUNCHSCREENBUILD = {isa = PBXBuildFile; fileRef = LAUNCHSCREEN; };
 APP = {isa = PBXFileReference; explicitFileType = wrapper.application; path = cubegin.app; sourceTree = BUILT_PRODUCTS_DIR; };
 ROOT = {isa = PBXGroup; children = (SRC, TESTGROUP, UITESTGROUP, PRODUCTS); sourceTree = "<group>"; };
-SRC = {isa = PBXGroup; path = Cubegin; children = (F0,TELEMETRY,POLICY,CHANGELOG,CHANGELOGZH,APPUPDATE,PRIVACY,F1,F2,RESULTSSYNC,RESULTSDATABASE,F3,MANUALSOLVE,ASSIST,TABS,SOLVESHARE,FEEDBACK,DCIMPORT,CHARTS,ICON,LAUNCH,ASSETS,INSPECTIONAUDIO,LAUNCHSCREEN); sourceTree = "<group>"; };
+SRC = {isa = PBXGroup; path = Cubegin; children = (F0,TELEMETRY,POLICY,CHANGELOG,CHANGELOGZH,APPUPDATE,PRIVACY,F1,F2,RESULTSSYNC,RESULTSDATABASE,F3,RELAY,MULTIBLIND,MANUALSOLVE,ASSIST,TABS,SOLVESHARE,FEEDBACK,DCIMPORT,CHARTS,ICON,LAUNCH,ASSETS,INSPECTIONAUDIO,LAUNCHSCREEN); sourceTree = "<group>"; };
 PRODUCTS = {isa = PBXGroup; children = (APP, TESTPRODUCT, UITESTPRODUCT); name = Products; sourceTree = "<group>"; };
-SOURCES = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0,TELEMETRYBUILD,B1,B2,RESULTSSYNCBUILD,RESULTSDATABASEBUILD,B3,MANUALSOLVEBUILD,ASSISTBUILD,TABSBUILD,SOLVESHAREBUILD,APPUPDATEBUILD,FEEDBACKBUILD,DCIMPORTBUILD,CHARTSBUILD,LAUNCHBUILD); runOnlyForDeploymentPostprocessing = 0; };
+SOURCES = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0,TELEMETRYBUILD,B1,B2,RESULTSSYNCBUILD,RESULTSDATABASEBUILD,B3,RELAYBUILD,MULTIBLINDBUILD,MANUALSOLVEBUILD,ASSISTBUILD,TABSBUILD,SOLVESHAREBUILD,APPUPDATEBUILD,FEEDBACKBUILD,DCIMPORTBUILD,CHARTSBUILD,LAUNCHBUILD); runOnlyForDeploymentPostprocessing = 0; };
 FRAMEWORKS = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (SDKBUILD,FIREBASEBUILD,SENTRYBUILD); runOnlyForDeploymentPostprocessing = 0; };
 RESOURCES = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (POLICYBUILD,CHANGELOGBUILD,CHANGELOGZHBUILD,PRIVACYBUILD,ICONBUILD,ASSETSBUILD,INSPECTIONAUDIOBUILD,LAUNCHSCREENBUILD); runOnlyForDeploymentPostprocessing = 0; };
 TELEMETRYCONFIG = {isa = PBXShellScriptBuildPhase; name = "Copy telemetry configuration"; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "/bin/sh \"$SRCROOT/scripts/copy-telemetry-config.sh\""; };
