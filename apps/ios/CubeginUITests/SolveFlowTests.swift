@@ -1145,6 +1145,8 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         XCTAssertTrue(try XCTUnwrap(preview.value as? String).contains("Personal Best"))
         captureScreen("Share single with scramble")
+        export.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -1361,7 +1363,7 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         // On hosted simulators, accessibility snapshots can outlast the normal toast.
         app.launchEnvironment["CUBEGIN_UI_TEST_EXTENDED_CELEBRATION"] = "1"
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333",
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
                                 "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO"]
         app.launch()
 
@@ -1652,6 +1654,851 @@ final class SolveFlowTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+    }
+
+    @MainActor
+    func testToolsGridPreview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans"]
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        let tab = app.buttons.matching(identifier: "工具").firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        let match = app.buttons["tools.multiplayer"]
+        let placeholder = app.descendants(matching: .any)["tools.comingSoon"]
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+            XCTAssertEqual(placeholder.label, "更多在路上")
+            XCTAssertFalse(app.buttons["tools.comingSoon"].exists)
+            XCTAssertFalse(app.staticTexts["tools.title"].exists)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                let row = match.frame.union(placeholder.frame)
+                XCTAssertEqual(row.midX, app.frame.midX, accuracy: 1)
+                XCTAssertEqual(row.width, min(760, app.frame.width - 48), accuracy: 1)
+                XCTAssertGreaterThan(row.minY, tab.frame.maxY)
+                XCTAssertEqual(match.frame.height, min(160, match.frame.width * 9 / 16), accuracy: 1)
+            } else {
+                XCTAssertEqual(match.frame.height, match.frame.width * 2 / 3, accuracy: 1)
+                XCTAssertEqual(match.frame.width, min(280, (app.frame.width - 60) / 2), accuracy: 1)
+            }
+            XCTAssertEqual(match.frame.width, placeholder.frame.width, accuracy: 1)
+            XCTAssertEqual(match.frame.midY, placeholder.frame.midY, accuracy: 1)
+            XCTAssertEqual(placeholder.frame.minX - match.frame.maxX, 12, accuracy: 1)
+            captureScreen(orientation == .portrait ? "Two tools portrait" : "Two tools landscape")
+            let navigation = orientation == .landscapeLeft && UIDevice.current.userInterfaceIdiom == .phone
+                ? app.buttons["side-nav.tools"] : tab
+            XCTAssertTrue(navigation.exists)
+            match.tap()
+            XCTAssertTrue(app.buttons["match.players"].waitForExistence(timeout: 5))
+            XCTAssertTrue(navigation.waitForNonExistence(timeout: 5))
+            let back = app.navigationBars.buttons.firstMatch
+            XCTAssertTrue(back.isHittable)
+            captureScreen(orientation == .portrait ? "Match portrait" : "Match landscape")
+            app.buttons["match.start"].tap()
+            XCTAssertTrue(app.buttons["match.player.2"].waitForExistence(timeout: 20))
+            XCTAssertFalse(navigation.exists)
+            captureScreen(orientation == .portrait ? "Ready portrait" : "Ready landscape")
+            leaveMatch(app)
+            XCTAssertTrue(app.buttons["match.start"].waitForExistence(timeout: 5))
+            back.tap()
+            XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+            XCTAssertTrue(match.waitForExistence(timeout: 5))
+        }
+    }
+
+    @MainActor
+    private func openMatch(players: Int = 4, atLimit: Bool = false, event: String = "三阶速拧",
+                           roundChoice: String? = nil, report: Bool = false, nickname: String? = nil,
+                           diagramStalls: Int = 0) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        if diagramStalls > 0 { app.launchEnvironment["CUBEGIN_UI_TEST_MATCH_STALLS"] = String(diagramStalls) }
+        if report { app.launchEnvironment["CUBEGIN_UI_TEST_MATCH_REPORT"] = "1" }
+        if atLimit { app.launchEnvironment["CUBEGIN_UI_TEST_MATCH_LIMIT"] = "1" }
+        app.launchArguments = ["-app.language", "zh-Hans", "-timer.startDelayTenths", "0"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let tools = app.buttons.matching(identifier: "工具").firstMatch
+        XCTAssertTrue(tools.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        tools.tap()
+        let match = app.buttons["tools.multiplayer"]
+        XCTAssertTrue(match.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        match.tap()
+        if event != "三阶速拧" {
+            XCTAssertTrue(app.buttons["match.event"].waitForExistence(timeout: 5))
+            app.buttons["match.event"].tap()
+            let choice = app.buttons[event].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            choice.tap()
+        }
+        if players != 2 {
+            app.buttons["match.players"].tap()
+            app.buttons["\(players) 人"].firstMatch.tap()
+        }
+        if let roundChoice {
+            app.buttons["match.rounds"].tap()
+            app.buttons[roundChoice].firstMatch.tap()
+        }
+        if let nickname {
+            let entry = app.buttons["match.nicknames"]
+            let field = app.textFields["match.nickname.2"]
+            XCTAssertFalse(field.exists)
+            captureScreen("Nickname entry")
+            entry.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(nickname + "\n")
+            captureScreen("Nickname setup")
+            app.buttons["match.nicknames.done"].tap()
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(entry.label.contains("已设置 1 人"))
+            captureScreen("Nickname summary")
+        }
+        app.buttons["match.start"].tap()
+        XCTAssertTrue(app.buttons["match.player.\(players)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["match.scramble"].firstMatch.waitForExistence(timeout: 30))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let portrait = NSPredicate { _, _ in MainActor.assumeIsolated { app.frame.width < app.frame.height } }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portrait, object: app)], timeout: 5), .completed)
+        }
+        return app
+    }
+
+    @MainActor
+    func testMatchTwoAndThreePlayers() {
+        continueAfterFailure = false
+        for count in [2, 3] {
+            let app = openMatch(players: count)
+            let players = (1...count).map { app.buttons["match.player.\($0)"] }
+            let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+            let formula = strip.label
+            XCTAssertFalse(app.buttons["match.player.\(count + 1)"].exists)
+            XCTAssertEqual(players[0].frame.width, app.frame.width, accuracy: 1)
+            XCTAssertEqual(players[0].frame.maxY, strip.frame.minY, accuracy: 1)
+            for player in players.dropFirst() {
+                XCTAssertEqual(player.frame.width, app.frame.width / CGFloat(count - 1), accuracy: 1)
+                XCTAssertEqual(player.frame.minY, strip.frame.maxY, accuracy: 1)
+            }
+            let available = app.frame.height - strip.frame.height
+            XCTAssertEqual(players[0].frame.height, available * (count == 3 ? 0.4 : 0.5), accuracy: 1)
+            captureScreen("Seats\(count)")
+            app.pinch(withScale: 0.7, velocity: -1)
+            XCTAssertEqual(players.filter { $0.label.contains("计时中") }.count, 2)
+            if count == 3 {
+                let waiting = players.first { $0.label.contains("开始计时") }
+                XCTAssertNotNil(waiting)
+                waiting?.tap()
+            }
+            XCTAssertTrue(players.allSatisfy { $0.label.contains("计时中") })
+            players[0].tap()
+            captureScreen("First\(count)")
+            let penalty = app.buttons["match.plusTwo.1"]
+            penalty.tap()
+            XCTAssertTrue(penalty.isSelected)
+            XCTAssertTrue(players.dropFirst().allSatisfy { $0.label.contains("计时中") })
+            for player in players.dropFirst() { player.tap() }
+            XCTAssertTrue(players.allSatisfy { $0.label.contains("完成") })
+            XCTAssertTrue(players.contains { $0.label.contains("本轮最快") })
+            XCTAssertEqual(strip.label, formula)
+            captureScreen("Finished\(count)")
+            penalty.tap()
+            XCTAssertFalse(penalty.isSelected)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    private func checkDiagramFocus(_ app: XCUIApplication, event: String) {
+        let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+        let top = app.buttons["match.diagram.top"]
+        let bottom = app.buttons["match.diagram.bottom"]
+        let restoreTop = app.buttons["match.diagram.restore.top"]
+        let restoreBottom = app.buttons["match.diagram.restore.bottom"]
+        let player = app.buttons["match.player.1"]
+        let original = player.frame
+        let bounds = strip.frame
+        let formula = strip.label
+        let topFrame = top.frame
+        let bottomFrame = bottom.frame
+
+        top.tap()
+        XCTAssertTrue(restoreTop.waitForExistence(timeout: 5))
+        XCTAssertEqual(bottom.frame, bottomFrame)
+        XCTAssertEqual(restoreTop.frame.midX, bounds.midX, accuracy: 1)
+        XCTAssertEqual(restoreTop.frame.maxY, bounds.midY, accuracy: 1)
+        XCTAssertEqual(restoreTop.frame.minY, bounds.minY, accuracy: 1)
+        XCTAssertEqual(player.frame, original)
+        captureScreen("Top " + event)
+        bottom.tap()
+        XCTAssertTrue(restoreBottom.waitForExistence(timeout: 5))
+        XCTAssertTrue(restoreTop.exists)
+        XCTAssertEqual(restoreBottom.frame.minY, bounds.midY, accuracy: 1)
+        XCTAssertEqual(restoreBottom.frame.maxY, bounds.maxY, accuracy: 1)
+        XCTAssertEqual(player.frame, original)
+        captureScreen("Both " + event)
+        restoreTop.tap()
+        XCTAssertTrue(top.waitForExistence(timeout: 5))
+        XCTAssertEqual(top.frame, topFrame)
+        XCTAssertTrue(restoreBottom.exists)
+        captureScreen("Bottom " + event)
+        restoreBottom.tap()
+        XCTAssertTrue(bottom.waitForExistence(timeout: 5))
+        XCTAssertEqual(bottom.frame, bottomFrame)
+        XCTAssertEqual(strip.label, formula)
+        XCTAssertEqual(player.frame, original)
+        XCTAssertEqual(player.value as? String, "0.000")
+    }
+
+    @MainActor
+    func testMatchRoundTransition() {
+        continueAfterFailure = false
+        let app = openMatch(players: 2)
+        let first = app.buttons["match.player.1"]
+        let second = app.buttons["match.player.2"]
+        let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+        XCTAssertTrue(first.label.contains("1/5"))
+        let original = strip.label
+        first.tap()
+        second.tap()
+        first.tap()
+        let dnf = app.buttons["match.dnf.1"]
+        let plus = app.buttons["match.plusTwo.1"]
+        XCTAssertTrue(dnf.waitForExistence(timeout: 5))
+        for button in [plus, dnf] {
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+        XCTAssertEqual(dnf.frame.maxX, plus.frame.minX, accuracy: 1)
+        dnf.tap()
+        XCTAssertTrue(dnf.isSelected)
+        XCTAssertFalse(first.label.contains("轻点"))
+        first.tap()
+        XCTAssertTrue(second.label.contains("计时中"))
+        second.tap()
+        let prompt = NSPredicate(format: "label CONTAINS %@", "轻点进入下一轮")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: prompt, object: first)], timeout: 5), .completed)
+        XCTAssertTrue(second.label.contains("本轮最快"))
+        XCTAssertTrue(second.label.contains("1/5"))
+        captureScreen("Round finished")
+        plus.tap()
+        XCTAssertFalse(dnf.isSelected)
+        XCTAssertTrue(plus.isSelected)
+        dnf.tap()
+        XCTAssertFalse(plus.isSelected)
+        dnf.tap()
+        XCTAssertFalse(dnf.isSelected)
+        XCTAssertEqual(strip.label, original)
+        second.tap()
+        XCTAssertEqual(first.value as? String, "0.000")
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(strip.label, original)
+        XCTAssertFalse(dnf.exists)
+        XCTAssertEqual(second.value as? String, "0.000")
+        XCTAssertFalse(second.label.contains("轻点"))
+        XCTAssertTrue(first.label.contains("2/5"))
+        XCTAssertTrue(second.label.contains("2/5"))
+        captureScreen("New round")
+        first.tap()
+        XCTAssertTrue(first.label.contains("计时中"))
+    }
+
+    @MainActor
+    func testMatchFinalResults() {
+        continueAfterFailure = false
+        let app = openMatch(players: 3, atLimit: true, event: "七阶速拧", roundChoice: "1 轮")
+        let first = app.buttons["match.player.1"]
+        let prompt = NSPredicate(format: "label CONTAINS %@", "轻点查看结果")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: prompt, object: first)], timeout: 5), .completed)
+        app.buttons["match.dnf.2"].tap()
+        captureScreen("Final round")
+        first.tap()
+        XCTAssertTrue(app.buttons["match.finish"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["match.standing.1"].firstMatch.label.contains("#1"))
+        XCTAssertTrue(app.descendants(matching: .any)["match.standing.2"].firstMatch.label.contains("DNF"))
+        let dnf = app.descendants(matching: .any)["match.round.1.player.2"].firstMatch
+        XCTAssertEqual(dnf.label, "DNF (9:59:59.999)")
+        captureScreen("Match results")
+        app.buttons["match.finish"].tap()
+        XCTAssertTrue(app.buttons["match.start"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMatchPreferencesAfterRelaunch() {
+        continueAfterFailure = false
+        let app = openMatch(players: 3, event: "二阶速拧", roundChoice: "1 轮")
+        app.terminate()
+        app.launch()
+        let tab = app.buttons["工具"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
+        tab.tap()
+        app.buttons["tools.multiplayer"].tap()
+        let event = app.buttons["match.event"]
+        let players = app.buttons["match.players"]
+        let rounds = app.buttons["match.rounds"]
+        func check(_ field: XCUIElement, _ option: String) {
+            let selected = NSPredicate(format: "label CONTAINS %@ OR value == %@", option, option)
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: field)], timeout: 5), .completed)
+        }
+        check(event, "二阶速拧")
+        check(players, "3 人")
+        check(rounds, "1 轮")
+        players.tap()
+        app.buttons["4 人"].firstMatch.tap()
+        event.tap()
+        app.buttons["三阶速拧"].firstMatch.tap()
+        check(players, "2 人")
+        check(rounds, "5 轮")
+        event.tap()
+        app.buttons["二阶速拧"].firstMatch.tap()
+        check(players, "3 人")
+        check(rounds, "1 轮")
+    }
+
+    @MainActor
+    func testMatchHistory() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_MATCH_REPORT"] = "1"
+        app.launchArguments = ["-app.language", "zh-Hans"]
+        XCUIDevice.shared.orientation = .portrait
+        func openSettings() {
+            app.launch()
+            let tab = app.buttons["工具"].firstMatch
+            XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            tab.tap()
+            app.buttons["tools.multiplayer"].tap()
+            XCTAssertTrue(app.buttons["match.history"].waitForExistence(timeout: 5))
+        }
+        openSettings()
+        let history = app.buttons["match.history"]
+        captureScreen("History entry")
+        let nicknames = app.buttons["match.nicknames"]
+        nicknames.tap()
+        let name = app.textFields["match.nickname.2"]
+        name.tap()
+        name.typeText("Alex\n")
+        app.buttons["match.nicknames.done"].tap()
+        history.tap()
+        XCTAssertTrue(app.staticTexts["暂无 PK 记录"].firstMatch.waitForExistence(timeout: 5))
+        captureScreen("History empty")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(nicknames.waitForExistence(timeout: 5))
+        XCTAssertTrue(nicknames.label.contains("已设置 1 人"))
+        app.buttons["match.players"].tap()
+        app.buttons["4 人"].firstMatch.tap()
+        app.buttons["match.start"].tap()
+        let first = app.buttons["match.player.1"]
+        let prompt = NSPredicate(format: "label CONTAINS %@", "轻点查看结果")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: prompt, object: first)], timeout: 15), .completed)
+        first.tap()
+        XCTAssertTrue(app.buttons["match.finish"].waitForExistence(timeout: 5))
+        app.buttons["match.finish"].tap()
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        app.terminate()
+        openSettings()
+        history.tap()
+        let records = app.buttons.matching(identifier: "match.history.record")
+        XCTAssertTrue(records.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(records.count, 1)
+        captureScreen("History list")
+        records.firstMatch.tap()
+        XCTAssertTrue(app.buttons["match.share"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["match.replay"].exists)
+        let standing = app.descendants(matching: .any)["match.standing.2"].firstMatch
+        XCTAssertTrue(standing.label.contains("10.653"))
+        XCTAssertTrue(app.staticTexts["15.078+"].firstMatch.exists)
+        XCTAssertFalse(standing.label.contains("Alex"))
+        captureScreen("History details")
+        app.buttons["match.finish"].tap()
+        XCTAssertTrue(records.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(records.count, 1)
+    }
+
+    @MainActor
+    func testMatchEarlyExit() {
+        continueAfterFailure = false
+        let app = openMatch(players: 2)
+        let first = app.buttons["match.player.1"]
+        let second = app.buttons["match.player.2"]
+        let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+        let original = strip.label
+        first.tap()
+        leaveMatch(app)
+        XCTAssertTrue(first.label.contains("计时中"))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        first.tap()
+        second.tap()
+        second.tap()
+        let dnf = app.buttons["match.dnf.2"]
+        dnf.tap()
+        let value = first.value as? String
+        leaveMatch(app)
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        captureScreen("Early exit")
+        alert.buttons["继续比赛"].tap()
+        XCTAssertTrue(dnf.isSelected)
+        XCTAssertEqual(first.value as? String, value)
+        XCTAssertEqual(strip.label, original)
+        leaveMatch(app)
+        alert.buttons["结束并结算"].tap()
+        XCTAssertTrue(app.buttons["match.finish"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["match.standing.2"].firstMatch.label.contains("DNF"))
+        captureScreen("Early results")
+        app.buttons["match.finish"].tap()
+        XCTAssertTrue(app.buttons["match.start"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMatchNicknames() {
+        continueAfterFailure = false
+        let name = "SpeedCube123"
+        let app = openMatch(report: true, nickname: name)
+        let player = app.buttons["match.player.2"]
+        let ready = NSPredicate(format: "label CONTAINS %@", "轻点查看结果")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: player)], timeout: 5), .completed)
+        XCTAssertTrue(player.label.contains(name))
+        XCTAssertTrue(app.buttons["match.plusTwo.2"].label.contains(name))
+        captureScreen("Nickname timer")
+        player.tap()
+        let winner = app.descendants(matching: .any)["match.standing.2"].firstMatch
+        XCTAssertTrue(winner.waitForExistence(timeout: 5))
+        XCTAssertTrue(winner.label.contains(name))
+        XCTAssertTrue(app.buttons["match.share"].waitForExistence(timeout: 5))
+        captureScreen("Nickname results")
+        app.buttons["match.finish"].tap()
+        let entry = app.buttons["match.nicknames"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        let field = app.textFields["match.nickname.2"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(field.value as? String, name)
+        field.tap()
+        field.typeText("Alex\n")
+        app.buttons["match.nicknames.done"].tap()
+        for event in ["二阶速拧", "三阶速拧"] {
+            app.buttons["match.event"].tap()
+            app.buttons[event].firstMatch.tap()
+            XCTAssertFalse(entry.label.contains("已设置"))
+            entry.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(field.value as? String, "Alex")
+            app.buttons["match.nicknames.done"].tap()
+        }
+    }
+
+    @MainActor
+    func testFourPlayerReport() {
+        continueAfterFailure = false
+        let app = openMatch(report: true)
+        let first = app.buttons["match.player.1"]
+        let original = app.descendants(matching: .any)["match.scramble"].firstMatch.label
+        let prompt = NSPredicate(format: "label CONTAINS %@", "轻点查看结果")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: prompt, object: first)], timeout: 5), .completed)
+        XCTAssertTrue(first.label.contains("5/5"))
+        first.tap()
+        XCTAssertTrue(app.buttons["match.replay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["match.share"].waitForExistence(timeout: 5))
+        for player in 1...4 {
+            XCTAssertTrue(app.descendants(matching: .any)["match.standing.\(player)"].firstMatch.exists)
+        }
+        let winner = app.descendants(matching: .any)["match.standing.2"].firstMatch
+        let runnerUp = app.descendants(matching: .any)["match.standing.1"].firstMatch
+        XCTAssertTrue(winner.label.contains("10.653"))
+        XCTAssertLessThan(winner.frame.minY, runnerUp.frame.minY)
+        let left = app.descendants(matching: .any)["match.round.1.player.1"].firstMatch
+        let right = app.descendants(matching: .any)["match.round.1.player.2"].firstMatch
+        XCTAssertLessThan(left.frame.minX, right.frame.minX)
+        XCTAssertEqual(left.label, "12.432")
+        XCTAssertEqual(right.label, "10.185")
+        captureScreen("Report")
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["15.078+"].firstMatch.exists)
+        captureScreen("Details")
+        app.buttons["match.replay"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(strip.label, original)
+        XCTAssertTrue(first.label.contains("1/5"))
+        for player in 1...4 {
+            XCTAssertEqual(app.buttons["match.player.\(player)"].value as? String, "0.000")
+        }
+        leaveMatch(app)
+        XCTAssertTrue(app.buttons["match.start"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testFourPlayerTiedReport() {
+        continueAfterFailure = false
+        let app = openMatch(atLimit: true, roundChoice: "1 轮")
+        let first = app.buttons["match.player.1"]
+        let prompt = NSPredicate(format: "label CONTAINS %@", "轻点查看结果")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: prompt, object: first)], timeout: 5), .completed)
+        first.tap()
+        XCTAssertTrue(app.buttons["match.replay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["match.share"].waitForExistence(timeout: 5))
+        captureScreen("Tied")
+        app.buttons["match.finish"].tap()
+        XCTAssertTrue(app.buttons["match.start"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMatchDiagramRecovery() {
+        continueAfterFailure = false
+        for stalls in [1, 2] {
+            let app = openMatch(diagramStalls: stalls)
+            let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+            let formula = strip.label
+            let board = app.buttons["match.player.1"].frame
+            let bottom = app.buttons["match.diagram.bottom"]
+            XCTAssertTrue(bottom.waitForExistence(timeout: 10))
+            bottom.tap()
+            let restore = app.buttons["match.diagram.restore.bottom"]
+            XCTAssertTrue(restore.waitForExistence(timeout: 5))
+            if stalls == 2 {
+                let retry = app.buttons["match.diagram.retry.top"]
+                XCTAssertTrue(retry.waitForExistence(timeout: 12))
+                XCTAssertTrue(restore.exists)
+                captureScreen("Retry top")
+                retry.tap()
+            }
+            XCTAssertTrue(app.buttons["match.diagram.top"].waitForExistence(timeout: 12))
+            XCTAssertTrue(restore.exists)
+            XCTAssertEqual(strip.label, formula)
+            XCTAssertEqual(app.buttons["match.player.1"].frame, board)
+            captureScreen("Recovered \(stalls)")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testMatchScrambles() {
+        checkMatchScrambles(players: 4)
+    }
+
+    @MainActor
+    func testThreePlayerMatchScrambles() {
+        checkMatchScrambles(players: 3)
+    }
+
+    @MainActor
+    func testTwoPlayerMatchScrambles() {
+        checkMatchScrambles(players: 2)
+    }
+
+    @MainActor
+    private func checkMatchScrambles(players: Int) {
+        continueAfterFailure = false
+        for event in ["三阶速拧", "七阶速拧", "五魔方"] {
+            let app = openMatch(players: players, event: event)
+            let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+            XCTAssertTrue(strip.waitForExistence(timeout: 30))
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label.length > 0"), object: strip)
+            XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 5), .completed)
+            // Duo can report a portrait app frame even when the inner display is landscape.
+            let window = app.frame
+            let swapped = strip.frame.width > window.width + 1 && window.width < window.height
+            let board = swapped ? CGRect(x: 0, y: 0, width: window.height, height: window.width) : window
+            let compactFacing = UIDevice.current.userInterfaceIdiom == .phone && board.width < 600
+            let longPair = compactFacing && event != "三阶速拧"
+            let padMinx = UIDevice.current.userInterfaceIdiom == .pad && board.width >= 600 && event == "五魔方"
+            let fraction: CGFloat = padMinx ? 0.35 : (longPair ? 0.5 : 0.25)
+            XCTAssertLessThanOrEqual(strip.frame.height, board.height * fraction + 1)
+            if event == "三阶速拧" {
+                if board.width >= 600 {
+                    // Two 22 pt rows plus the gap and outer padding.
+                    XCTAssertGreaterThanOrEqual(strip.frame.height, 82)
+                }
+            }
+            let topHeight = (board.height - strip.frame.height) * (players == 3 ? 0.4 : 0.5)
+            XCTAssertEqual(strip.frame.minY, board.minY + topHeight, accuracy: 1)
+            let formula = strip.label
+            if !app.buttons["match.scramble"].exists {
+                for side in ["top", "bottom"] {
+                    let diagram = app.descendants(matching: .any)["match.diagram.\(side)"]
+                    XCTAssertTrue(diagram.waitForExistence(timeout: 10))
+                    XCTAssertEqual(diagram.frame.midY < strip.frame.midY, side == "top")
+                    XCTAssertGreaterThan(diagram.frame.minX, board.midX)
+                    XCTAssertGreaterThan(diagram.frame.width, diagram.frame.height)
+                    if longPair && board.width >= 375 { XCTAssertGreaterThan(diagram.frame.width, 130) }
+                }
+                captureScreen("Shared " + event)
+                checkDiagramFocus(app, event: event)
+                continue
+            }
+            if (padMinx && board.height >= 1100) ||
+                (compactFacing && board.width >= 375 && board.height >= 750) ||
+                (event == "三阶速拧" && board.width >= 850 && board.height >= 660) {
+                XCTFail("Expected inline diagrams on a \(players)-player board")
+            }
+            captureScreen("Shared " + event)
+            strip.tap()
+            for side in ["top", "bottom"] {
+                let detail = app.staticTexts["match.fullScramble.\(side)"]
+                XCTAssertTrue(detail.waitForExistence(timeout: 5))
+                XCTAssertEqual(detail.label, formula)
+                let diagram = app.descendants(matching: .any)["match.diagram.\(side)"]
+                XCTAssertTrue(diagram.waitForExistence(timeout: 10))
+                XCTAssertEqual(diagram.frame.midY < board.midY, side == "top")
+            }
+            captureScreen("Expanded " + event)
+            app.buttons["match.close"].tap()
+            XCTAssertTrue(strip.waitForExistence(timeout: 5))
+            XCTAssertEqual(strip.label, formula)
+            for player in 1...players {
+                XCTAssertEqual(app.buttons["match.player.\(player)"].value as? String, "0.000")
+            }
+        }
+    }
+
+    @MainActor
+    func testMatchConcurrentTouches() {
+        continueAfterFailure = false
+        let app = openMatch()
+        let all = (1...4).map { app.buttons["match.player.\($0)"] }
+        let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+        let formula = strip.label
+        XCTAssertFalse(formula.isEmpty)
+        captureScreen("Four idle")
+        // A pinch sends two real touch sequences to opposite halves of the simulator.
+        app.pinch(withScale: 0.7, velocity: -1)
+        let pair = all.filter { $0.label.contains("计时中") }
+        XCTAssertEqual(pair.count, 2)
+        XCTAssertEqual(strip.label, formula)
+        let others = all.filter { $0.label.contains("开始计时") }
+        XCTAssertEqual(others.count, 2)
+        others[0].tap()
+        others[1].tap()
+        XCTAssertTrue(all.allSatisfy { $0.label.contains("计时中") })
+        XCTAssertEqual(strip.label, formula)
+        captureScreen("Four running")
+        app.pinch(withScale: 0.7, velocity: -1)
+        captureScreen("First finish")
+        XCTAssertTrue(pair.allSatisfy { $0.label.contains("完成") })
+        XCTAssertFalse(all.contains { $0.label.contains("本轮最快") })
+        XCTAssertEqual(strip.label, formula)
+        captureScreen("Partial finish")
+        let penalty = app.buttons["match.plusTwo." + String(pair[0].identifier.suffix(1))]
+        let original = pair[0].value as? String
+        penalty.tap()
+        XCTAssertTrue(penalty.isSelected)
+        XCTAssertNotEqual(pair[0].value as? String, original)
+        XCTAssertTrue(others.allSatisfy { $0.label.contains("计时中") })
+        captureScreen("Partial penalty")
+        penalty.tap()
+        XCTAssertFalse(penalty.isSelected)
+        XCTAssertEqual(pair[0].value as? String, original)
+        let results = pair.map { $0.value as? String }
+        XCTAssertNotNil(results[0])
+        XCTAssertNotEqual(results[0], "0.000")
+        XCTAssertEqual(results[0], results[1])
+        XCTAssertTrue(others.allSatisfy { $0.label.contains("计时中") })
+        others[0].tap()
+        let stopped = others[0].value as? String
+        XCTAssertTrue(others[0].label.contains("完成"))
+        XCTAssertTrue(others[1].label.contains("计时中"))
+        others[1].tap()
+        XCTAssertTrue(all.allSatisfy { $0.label.contains("完成") })
+        XCTAssertEqual(others[0].value as? String, stopped)
+        XCTAssertEqual(pair.map { $0.value as? String }, results)
+        XCTAssertTrue(all.contains { $0.label.contains("本轮最快") })
+        XCTAssertEqual(strip.label, formula)
+        captureScreen("Four finished")
+        for i in 1...4 {
+            let button = app.buttons["match.plusTwo.\(i)"]
+            button.tap()
+            XCTAssertTrue(button.isSelected)
+            if i == 3 { captureScreen("Selected penalty") }
+            button.tap()
+            XCTAssertFalse(button.isSelected)
+        }
+    }
+
+    @MainActor
+    func testMatchUnlimitedRounds() {
+        continueAfterFailure = false
+        let app = openMatch(atLimit: true, event: "七阶速拧", roundChoice: "无限")
+        let first = app.buttons["match.player.1"]
+        let prompt = NSPredicate(format: "label CONTAINS %@", "轻点进入下一轮")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: prompt, object: first)], timeout: 5), .completed)
+        XCTAssertTrue(first.label.contains("第 1 轮"))
+        captureScreen("Unlimited finished")
+        first.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["match.scramble"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["match.player.4"].label.contains("第 2 轮"))
+        captureScreen("Unlimited round")
+        leaveMatch(app)
+        let end = app.alerts.firstMatch.buttons["结束并结算"]
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        end.tap()
+        XCTAssertTrue(app.buttons["match.share"].waitForExistence(timeout: 5))
+        app.buttons["match.share"].tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testMatchLongestTime() {
+        continueAfterFailure = false
+        let app = openMatch(atLimit: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let penalty = app.buttons["match.plusTwo.3"]
+        penalty.tap()
+        XCTAssertEqual(app.buttons["match.player.3"].value as? String, "10:00:01.999")
+        XCTAssertFalse(app.buttons["match.player.3"].label.contains("本轮最快"))
+        captureScreen("Max penalty")
+        penalty.tap()
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            for player in 1...4 {
+                let field = app.buttons["match.player.\(player)"]
+                XCTAssertEqual(field.value as? String, "9:59:59.999")
+                XCTAssertTrue(field.isHittable)
+            }
+            let label = NSPredicate(format: "label CONTAINS %@", "完成")
+            let finished = XCTNSPredicateExpectation(predicate: label, object: app.buttons["match.player.4"])
+            XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 5), .completed)
+            if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertLessThan(app.frame.width, app.frame.height) }
+            captureScreen(app.frame.width < app.frame.height ? "Max portrait" : "Max landscape")
+        }
+    }
+
+    @MainActor
+    private func leaveMatch(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.15))
+            .withOffset(CGVector(dx: 12, dy: 0))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 220, dy: 0)))
+    }
+
+    @MainActor
+    func testMatchScoringInfo() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let tools = app.buttons["工具"].firstMatch
+        XCTAssertTrue(tools.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        tools.tap()
+        app.buttons["tools.multiplayer"].tap()
+        let info = app.buttons["match.format.info"]
+        let picker = app.buttons["match.format"]
+        XCTAssertTrue(info.waitForExistence(timeout: 5))
+        XCTAssertLessThan(info.frame.maxX, picker.frame.midX)
+        captureScreen("Scoring setup")
+        info.tap()
+        let average = app.staticTexts["match.rules.average"]
+        XCTAssertTrue(average.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["match.rules.wins"].exists)
+        captureScreen("Scoring rules")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.12)).tap()
+        XCTAssertTrue(average.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(picker.label.contains("平均制") || picker.value as? String == "平均制")
+        picker.tap()
+        app.buttons["胜场制"].firstMatch.tap()
+        XCTAssertTrue(picker.label.contains("胜场制") || picker.value as? String == "胜场制")
+    }
+
+    @MainActor
+    func testToolsNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333", "-timer.startDelayTenths", "0"]
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let scramble = app.descendants(matching: .any)["timer.scramble"]
+        XCTAssertTrue(scramble.waitForExistence(timeout: 20))
+        let original = scramble.label
+        app.tabBars.buttons["工具"].tap()
+        let match = app.buttons["tools.multiplayer"]
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        XCTAssertEqual(match.frame.minX, app.frame.minX + 24, accuracy: 1)
+        let placeholder = app.descendants(matching: .any)["tools.comingSoon"]
+        XCTAssertEqual(placeholder.frame.maxX, app.frame.maxX - 24, accuracy: 1)
+        placeholder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertFalse(app.buttons["match.start"].exists)
+        XCTAssertTrue(match.isHittable)
+        captureScreen("Tools portrait")
+        match.tap()
+        let players = app.buttons["match.players"]
+        XCTAssertTrue(players.waitForExistence(timeout: 5))
+        captureScreen("Multiplayer")
+        func checkSelection(_ field: XCUIElement, _ option: String) {
+            let selected = NSPredicate(format: "label CONTAINS %@ OR value == %@", option, option)
+            let expectation = XCTNSPredicateExpectation(predicate: selected, object: field)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed, field.debugDescription)
+        }
+        checkSelection(app.buttons["match.format"], "平均制")
+        checkSelection(app.buttons["match.rounds"], "5 轮")
+        for (field, option) in [(app.buttons["match.event"], "二阶速拧"), (players, "4 人"),
+                                (app.buttons["match.rounds"], "3 轮"), (app.buttons["match.format"], "胜场制")] {
+            field.tap()
+            app.buttons[option].firstMatch.tap()
+            checkSelection(field, option)
+        }
+        captureScreen("Multiplayer configured")
+        app.buttons["match.start"].tap()
+        let fourth = app.buttons["match.player.4"]
+        XCTAssertTrue(fourth.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars.firstMatch.exists)
+        let strip = app.descendants(matching: .any)["match.scramble"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 20))
+        checkSelection(fourth, "开始计时")
+        func checkQuadrants() {
+            let bounds = app.frame
+            let height = (bounds.height - strip.frame.height) / 2
+            for index in 0..<4 {
+                let frame = app.buttons["match.player.\(index + 1)"].frame
+                XCTAssertEqual(frame.width, bounds.width / 2, accuracy: 1)
+                XCTAssertEqual(frame.height, height, accuracy: 1)
+                XCTAssertEqual(frame.minX, index.isMultiple(of: 2) ? bounds.minX : bounds.midX, accuracy: 1)
+                XCTAssertEqual(frame.minY, index < 2 ? bounds.minY : strip.frame.maxY, accuracy: 1)
+            }
+        }
+        checkQuadrants()
+        captureScreen("Four full screen")
+        fourth.tap()
+        checkSelection(fourth, "计时中")
+        leaveMatch(app)
+        checkSelection(app.buttons["match.player.1"], "开始计时")
+        checkSelection(fourth, "计时中")
+        captureScreen("Four players")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(fourth.isHittable)
+        checkSelection(fourth, "计时中")
+        checkQuadrants()
+        captureScreen("Four landscape")
+        fourth.tap()
+        checkSelection(fourth, "完成")
+        XCUIDevice.shared.orientation = .portrait
+        checkSelection(fourth, "完成")
+        leaveMatch(app)
+        XCTAssertTrue(players.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        match.tap()
+        XCTAssertTrue(players.waitForExistence(timeout: 5))
+        checkSelection(players, "4 人")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        app.tabBars.buttons["首页"].tap()
+        XCTAssertTrue(scramble.waitForExistence(timeout: 5))
+        XCTAssertEqual(scramble.label, original)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let tools = app.buttons["side-nav.tools"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 5))
+        tools.tap()
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        XCTAssertLessThan(placeholder.frame.maxX, tools.frame.minX)
+        captureScreen("Tools landscape")
     }
 
     @MainActor
@@ -3394,7 +4241,7 @@ final class SolveFlowTests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333", "-timer.startDelayTenths", "2", "-timer.wcaInspection", "NO", "-timer.entryMethod", "timer"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333", "-timer.startDelayTenths", "2", "-timer.wcaInspection", "NO", "-timer.entryMethod", "timer"]
         app.launch()
         XCUIDevice.shared.orientation = .landscapeLeft
 

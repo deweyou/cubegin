@@ -94,6 +94,13 @@ enum AppTypography {
 }
 
 final class CubeginAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        if let window, let match = MatchOrientation.active, match.viewIfLoaded?.window === window {
+            return .portrait
+        }
+        return window?.traitCollection.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         AppTelemetry.startFromPreferences()
         return true

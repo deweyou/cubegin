@@ -236,7 +236,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             inspectedEvent = event
             training = mode == .training
         }
-        return !["333bld", "444bld", "555bld", MultiBlind.event].contains(inspectedEvent)
+        return !ScrambleCatalog.blindfoldedEvents.contains(inspectedEvent)
             && (!training || defaults.bool(forKey: Self.trainingInspectionKey))
     }
 
@@ -1554,7 +1554,10 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     static func displayParts(_ time: Double) -> [String] {
-        let milliseconds = displayMilliseconds(time)
+        displayParts(milliseconds: displayMilliseconds(time))
+    }
+
+    static func displayParts(milliseconds: Int) -> [String] {
         let wholeSeconds = milliseconds / 1_000
         let hours = wholeSeconds / 3_600
         let minutes = wholeSeconds / 60 % 60
@@ -1596,6 +1599,8 @@ struct ScrambleChoice: Identifiable {
     func group(in language: AppLanguage) -> String { language.text(group, englishGroup) }
 }
 enum ScrambleCatalog {
+    static let blindfoldedEvents: Set<String> = ["333bld", "444bld", "555bld", MultiBlind.event]
+
     static let standard: [ScrambleChoice] = [
         .init(id: "333", title: "三阶速拧", group: "", englishTitle: "3x3x3", englishGroup: ""),
         .init(id: "222", title: "二阶速拧", group: "", englishTitle: "2x2x2", englishGroup: ""),
@@ -1839,7 +1844,11 @@ enum SolveAverage: Int, CaseIterable, Sendable {
 
     var count: Int { rawValue }
     var title: String { self == .mo3 ? "mo3" : "ao\(count)" }
-    private var trim: Int { self == .mo3 ? 0 : (count + 19) / 20 }
+    static func trimPerSide(count: Int) -> Int {
+        count < 5 ? 0 : (count + 19) / 20
+    }
+
+    private var trim: Int { Self.trimPerSide(count: count) }
 
     struct Summary: Sendable {
         let mean: Double?

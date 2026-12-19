@@ -7,6 +7,7 @@ Cubegin is a native SwiftUI speedcubing timer for iOS and iPadOS 26 or later. It
 ## Features
 
 - **Timing and training** — Time solves with touch or a hardware keyboard. Choose from 16 standard events and 94 training types, and see each scramble with its diagram.
+- Open **Tools → Multiplayer** to race with two to four players on one device. Each player times the same scramble independently. Rank by average time or rounds won, share the report, and revisit matches in a separate local history.
 - **Timer display and manual entry** — In **Settings → Timer**, choose real time, whole seconds, or observation only. Finished results still show milliseconds. Choose manual entry to tap the timer page and enter a result, with optional +2 or DNF.
 - **Swipe shortcuts** — While the timer is idle, swipe left to generate a new scramble or swipe right to confirm deletion of the latest result in the current group. In **Settings → Timer → Gestures**, you can reassign either direction to another action, manual entry, or None.
 - **Formula hints** — Tap ✨ on the timer to choose a solution method for the current puzzle. Each event and solve group remembers its last method and the order of alternative solutions. Training hints are available for Easy Cross, Easy XCross and F2L.

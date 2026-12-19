@@ -191,12 +191,7 @@ struct SolveShareView: View {
 
     private var language: AppLanguage { locale.appLanguage }
     private func recordedAt(_ date: Date) -> String {
-        let day = date.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).locale(locale))
-        let time = date.formatted(.verbatim(
-            "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-            locale: locale, timeZone: .current, calendar: .current
-        ))
-        return "\(day) \(time)"
+        shareRecordedAt(date, locale: locale)
     }
 
     private var previewLabel: String {
@@ -262,6 +257,14 @@ struct SolveShareView: View {
                       includesTrend: supportsCharts && showsTrend, includesDistribution: supportsCharts && showsDistribution,
                       attempt: attempt, colorScheme: colorScheme)
     }
+    private var shareSource: ShareSource {
+        switch result {
+        case .single: .single
+        case .average: .average
+        case .statistics: .statistics
+        }
+    }
+
     private var currentExport: Export? { export?.request == renderRequest ? export : nil }
 
     var body: some View {
@@ -428,6 +431,9 @@ struct SolveShareView: View {
             Group {
                 if let currentExport {
                     ShareLink(item: currentExport.url) { shareIcon }
+                        .simultaneousGesture(TapGesture().onEnded {
+                            AppTelemetry.record(.featureUsed(.shareRequested(shareSource)))
+                        })
                 } else {
                     Button(action: {}) { shareIcon }
                         .disabled(true)
@@ -481,6 +487,7 @@ struct SolveShareView: View {
                 options.uniformTypeIdentifier = UTType.png.identifier
                 request.addResource(with: .photo, data: png, options: options)
             }
+            AppTelemetry.record(.featureUsed(.imageSaved(shareSource)))
             saveMessage = language.text("已保存到照片", "Saved to Photos")
         } catch {
             saveMessage = language.text("没能保存图片，请重试", "Could not save image. Try again.")
@@ -805,34 +812,13 @@ private struct StatisticsShareCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                statisticsContent
-                Text(recordedAt)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            ShareCardFooter()
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .shareCardCanvas()
-    }
-
-    private var statisticsContent: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 12) {
-                ShareCardHeader(event: report.event, kind: report.group, language: language, wrapsGroup: true)
-                Text(language.text("练习统计", "Practice statistics"))
-                    .font(.subheadline.weight(.semibold))
-            }
-
+        ShareReportLayout(event: report.event, kind: report.group, language: language,
+                          title: language.text("练习统计", "Practice statistics"), recordedAt: recordedAt) {
             switch report.content {
             case let .multiBlind(stats):
-                panel { multiBlindOverview(stats) }
+                ShareReportPanel { multiBlindOverview(stats) }
                 if !stats.leaders.isEmpty {
-                    panel {
+                    ShareReportPanel {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(language.text("成绩排行", "Rankings"))
                                 .font(.subheadline.weight(.semibold))
@@ -841,30 +827,23 @@ private struct StatisticsShareCard: View {
                     }
                 }
             case let .timed(report):
-                panel { overview(report) }
+                ShareReportPanel { overview(report) }
 
                 if !report.averages.isEmpty {
-                    panel { averages(report) }
+                    ShareReportPanel { averages(report) }
                 }
                 if showsTrend {
-                    panel {
+                    ShareReportPanel {
                         StatisticsSharePlot(charts: report.charts, mode: .trend, language: language)
                     }
                 }
                 if showsDistribution {
-                    panel {
+                    ShareReportPanel {
                         StatisticsSharePlot(charts: report.charts, mode: .distribution, language: language)
                     }
                 }
             }
         }
-    }
-
-    private func panel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func multiBlindOverview(_ stats: MultiBlindStatistics) -> some View {
@@ -934,6 +913,57 @@ private struct StatisticsShareCard: View {
                 .minimumScaleFactor(0.7)
             }
         }
+    }
+}
+
+func shareRecordedAt(_ date: Date, locale: Locale) -> String {
+    let day = date.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).locale(locale))
+    let time = date.formatted(.verbatim(
+        "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+        locale: locale, timeZone: .current, calendar: .current
+    ))
+    return "\(day) \(time)"
+}
+
+struct ShareReportLayout<Content: View>: View {
+    let event: String
+    let kind: String
+    let language: AppLanguage
+    let title: String
+    let recordedAt: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 8) {
+                VStack(spacing: 14) {
+                    VStack(spacing: 12) {
+                        ShareCardHeader(event: event, kind: kind, language: language, wrapsGroup: true)
+                        Text(title).font(.subheadline.weight(.semibold))
+                    }
+                    content
+                }
+                Text(recordedAt)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            ShareCardFooter()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .shareCardCanvas()
+    }
+}
+
+struct ShareReportPanel<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

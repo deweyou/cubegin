@@ -204,8 +204,9 @@ struct AppTabsView: View {
     @AppStorage(TimerModel.keepTimerScreenOnKey) private var keepsTimerScreenOn = true
     @AppStorage(ResultExtremes.includeDNFPreferenceKey) private var includesDNFInWorst = ResultExtremes.defaultIncludesDNF
     private var shouldKeepScreenOn: Bool {
-        isActive && scenePhase == .active && selection == .home
-            && (keepsTimerScreenOn || model.started != nil || model.inspectionStarted != nil)
+        guard isActive, scenePhase == .active else { return false }
+        if selection == .tools { return showsMatch && matchNeedsScreen }
+        return selection == .home && (keepsTimerScreenOn || model.started != nil || model.inspectionStarted != nil)
     }
     private var showsTimingLayout: Bool {
         model.started != nil || model.inspectionStarted != nil
@@ -234,6 +235,8 @@ struct AppTabsView: View {
         isActive && scenePhase != .background && selection == .results ? resultsPage : nil
     }
     @State private var isSelectingResults = false
+    @State private var showsMatch = false
+    @State private var matchNeedsScreen = false
     @State private var interfaceOrientation: UIInterfaceOrientation = .unknown
     @State private var isDuoOuterDisplay = false
     @State private var isDuoInnerDisplay = false
@@ -251,7 +254,7 @@ struct AppTabsView: View {
     }
 
     private enum Destination: String, CaseIterable {
-        case home, results, settings
+        case home, results, tools, settings
 
         @MainActor static var initial: Self {
             SettingsView.opensAboutForQA || SettingsView.opensFeedbackForQA
@@ -262,6 +265,7 @@ struct AppTabsView: View {
             switch self {
             case .home: language.text("首页", "Home")
             case .results: language.text("成绩", "Results")
+            case .tools: language.text("工具", "Tools")
             case .settings: language.text("设置", "Settings")
             }
         }
@@ -270,6 +274,7 @@ struct AppTabsView: View {
             switch self {
             case .home: Image("NavigationHome")
             case .results: Image(uiImage: NavigationIcons.results)
+            case .tools: Image(uiImage: NavigationIcons.tools)
             case .settings: Image(uiImage: NavigationIcons.settings)
             }
         }
@@ -381,6 +386,7 @@ struct AppTabsView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             model.stopVoicePrompts()
         }
+        .onPreferenceChange(MatchScreenPreference.self) { matchNeedsScreen = $0 }
         .onChange(of: shouldKeepScreenOn, initial: true) { _, keepScreenOn in
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
         }
@@ -448,6 +454,9 @@ struct AppTabsView: View {
             resetResultsNavigation()
         }
         if destination != .home { screenshotSolveID = nil }
+        if destination == .tools, selection != .tools {
+            AppTelemetry.record(.featureUsed(.toolsOpened))
+        }
         selection = destination
     }
 
@@ -505,6 +514,13 @@ struct AppTabsView: View {
             } label: {
                 tabLabel(.results)
             }
+            Tab(value: Destination.tools) {
+                ToolsView(showsMatch: $showsMatch, contentInsets: contentInsets)
+                    .labelStyle(.titleAndIcon)
+                    .toolbar(usesSideNavigation || showsMatch ? .hidden : .automatic, for: .tabBar)
+            } label: {
+                tabLabel(.tools)
+            }
             Tab(value: Destination.settings) {
                 Group {
                     if mountedTabs.contains(.settings) {
@@ -523,7 +539,8 @@ struct AppTabsView: View {
         .labelStyle(.iconOnly)
         .overlay(alignment: railOnLeft ? .bottomLeading : .bottomTrailing) {
             ZStack {
-                if let sideNavigationInset, !showsTimingLayout, !(selection == .results && isSelectingResults) {
+                if let sideNavigationInset, !showsTimingLayout,
+                   !(selection == .results && isSelectingResults), !(selection == .tools && showsMatch) {
                     sideNavigation
                         .padding(railOnLeft ? .leading : .trailing, sideNavigationInset)
                         .padding(.bottom, ContentView.landscapeBottomInset + (alignsSideNavigationWithCoverCamera ? 44 : 0))
@@ -637,7 +654,9 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
     private static let solveDetailIconSide: CGFloat = 20
 
     static let results = icon("list.bullet")
+    static let tools = icon("square.grid.2x2")
     static let settings = icon("gearshape")
+    static let matchHistory = icon("clock.arrow.circlepath", side: solveDetailIconSide)
     static let solveDetailDelete = icon("trash", side: solveDetailIconSide)
     static let solveDetailShare = icon("square.and.arrow.up", side: solveDetailIconSide)
     static let shareScramble: UIImage = {
@@ -741,6 +760,10 @@ struct AverageSolveDetails: Identifiable {
         summary.hasDNF ? solves.first { $0.penalty == .dnf } : extremes.worst.map { solves[$0] }
     }
     @MainActor var resultText: String { summary.mean.map(TimerModel.format) ?? "DNF" }
+}
+
+extension Font {
+    static let solveResult = Font.system(.body, design: .monospaced).weight(.medium)
 }
 
 struct AverageSolveTile: View {
@@ -1684,7 +1707,7 @@ private struct ResultsView: View {
         HStack(spacing: 12) {
             solveNumberLabel(number, total: total)
             Text(summary.map(averageScoreText) ?? "N/A")
-                .font(.system(.body, design: .monospaced).weight(.medium))
+                .font(.solveResult)
                 .foregroundStyle(highlight?.color ?? (summary?.mean == nil ? .secondary : .primary))
                 .accessibilityValue(highlight?.label ?? "")
                 .lineLimit(1)
@@ -1841,7 +1864,7 @@ private struct ResultsView: View {
             }
             solveNumberLabel(number, total: total)
             Text(solve.resultText)
-                .font(.system(.body, design: .monospaced).weight(.medium))
+                .font(.solveResult)
                 .foregroundStyle(highlight?.color ?? (solve.penalty == .dnf ? .secondary : .primary))
                 .accessibilityValue(highlight?.label ?? "")
                 .lineLimit(1)
@@ -2260,7 +2283,7 @@ private struct SolveDetailsView: View {
                             .textSelection(.enabled)
                         ZStack {
                             if let svg {
-                                SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center)
+                                SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center, source: .result)
                                     .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
                                     .accessibilityIdentifier("solve-detail.diagram")
                             } else if let diagramError {
@@ -2875,10 +2898,11 @@ extension CardSection where Header == EmptyView {
 }
 
 @MainActor
-private func settingsLinkLabel(_ title: String) -> some View {
+private func settingsLinkLabel(_ title: String, detail: String? = nil) -> some View {
     HStack {
         Text(title)
         Spacer()
+        if let detail { Text(detail).foregroundStyle(.secondary) }
         Image(systemName: "chevron.forward")
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.tertiary)
@@ -2899,6 +2923,407 @@ private func trackedSetting<Value: Equatable>(
         guard from != to else { return }
         AppTelemetry.record(.featureUsed(.settingChanged(from: from, to: to)))
     })
+}
+
+struct ToolGrid: Layout {
+    static let padMaxWidth: CGFloat = 760
+    var isPad = false
+
+    struct Metrics {
+        let columns: Int
+        let width: CGFloat
+        let height: CGFloat
+        let spacing: CGFloat = 12
+
+        init(availableWidth: CGFloat, count: Int, isPad: Bool = false) {
+            let maxWidth: CGFloat = 280
+            let minWidth: CGFloat = 150
+            let capacity = Int(((availableWidth + spacing) / (minWidth + spacing)).rounded(.down))
+            if isPad {
+                columns = max(1, min(2, count, capacity))
+                width = (min(availableWidth, ToolGrid.padMaxWidth) + spacing) / CGFloat(columns) - spacing
+                height = count == 1 ? 110 : min(160, width * 9 / 16)
+                return
+            }
+            let needed = Int(((availableWidth + spacing) / (maxWidth + spacing)).rounded(.up))
+            columns = max(1, min(count, capacity, needed))
+            width = count == 1 ? availableWidth : min(maxWidth, (availableWidth + spacing) / CGFloat(columns) - spacing)
+            height = count == 1 ? 110 : width * 2 / 3
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 280
+        let grid = Metrics(availableWidth: width, count: subviews.count, isPad: isPad)
+        let rows = (subviews.count + grid.columns - 1) / grid.columns
+        return CGSize(width: width, height: CGFloat(rows) * (grid.height + grid.spacing) - grid.spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let grid = Metrics(availableWidth: bounds.width, count: subviews.count, isPad: isPad)
+        for (index, subview) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index % grid.columns) * (grid.width + grid.spacing)
+            let y = bounds.minY + CGFloat(index / grid.columns) * (grid.height + grid.spacing)
+            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: grid.width, height: grid.height))
+        }
+    }
+}
+
+private struct ToolCard: View {
+    let title: String
+    let colors: [Color]
+    var isPlaceholder = false
+
+    var body: some View {
+        LinearGradient(colors: colors, startPoint: .topTrailing, endPoint: .bottomLeading)
+            .overlay(alignment: .bottomLeading) {
+                Text(title)
+                    .font(isPlaceholder ? .subheadline : .title3.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .padding(16)
+            }
+            .clipShape(.rect(cornerRadius: 18))
+            .contentShape(.rect(cornerRadius: 18))
+    }
+}
+
+private struct ToolsView: View {
+    @Environment(\.locale) private var locale
+    @Binding var showsMatch: Bool
+    let contentInsets: LandscapeContentInsets?
+
+    var body: some View {
+        let language = locale.appLanguage
+        let match = language.text("多人 PK", "Multiplayer")
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let maxWidth = ToolGrid.padMaxWidth + 2 * LandscapeContentInsets.contentMargin
+        NavigationStack {
+            ScrollView {
+                ToolGrid(isPad: isPad) {
+                    Button {
+                        AppTelemetry.record(.featureUsed(.match(.open)))
+                        showsMatch = true
+                    } label: {
+                        ToolCard(title: match, colors: [
+                            Color(red: 1, green: 0.63, blue: 0.24),
+                            Color(red: 0.98, green: 0.32, blue: 0.21),
+                            Color(red: 0.76, green: 0.08, blue: 0.28)
+                        ])
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tools.multiplayer")
+                    ToolCard(title: language.text("更多在路上", "More to come"), colors: [
+                        Color(red: 0.75, green: 0.85, blue: 1),
+                        Color(red: 0.55, green: 0.60, blue: 0.84),
+                        Color(red: 0.36, green: 0.36, blue: 0.61)
+                    ], isPlaceholder: true)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("tools.comingSoon")
+                }
+                .padding(.horizontal, LandscapeContentInsets.contentMargin)
+                .padding(.top, isPad ? 12 : LandscapeContentInsets.contentMargin)
+                .padding(.bottom, 12)
+            }
+            .frame(maxWidth: isPad ? maxWidth : .infinity)
+            .frame(maxWidth: .infinity)
+            .padding(.leading, contentInsets?.containerLeading ?? 0)
+            .padding(.trailing, contentInsets?.containerTrailing ?? 0)
+            .appBackground()
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showsMatch) {
+                MatchSettingsView()
+            }
+        }
+    }
+}
+
+enum MatchFormat: String, CaseIterable, Codable, Sendable {
+    case average, wins
+
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .average: language.text("平均制", "Average")
+        case .wins: language.text("胜场制", "Most wins")
+        }
+    }
+
+    func explanation(in language: AppLanguage) -> String {
+        switch self {
+        case .average:
+            language.text(
+                "平均用时最短者获胜。同分时比最快单次。满 5 轮后，去掉最快和最慢各 5% 的成绩（向上取整）再算平均。",
+                "Lowest average wins. Ties go to the fastest single solve. From 5 rounds, exclude the fastest and slowest 5% each, rounded up."
+            )
+        case .wins:
+            language.text(
+                "每轮最快者得 1 胜，并列最快各得 1 胜。总胜场最多者获胜，胜场相同时比平均用时。",
+                "The fastest players each get one win per round. Most wins takes the match. A lower average breaks a tie."
+            )
+        }
+    }
+}
+
+struct MatchSettings {
+    var players = 2
+    var rounds: Int? = 5
+    var format: MatchFormat = .average
+    var event = "333"
+    static let events = ScrambleCatalog.standard.filter {
+        !ScrambleCatalog.blindfoldedEvents.contains($0.id) && RelayProject.from(eventID: $0.id) == nil
+    }
+
+    static let roundCounts = [1, 3, 5, 10]
+
+    // Only the current setup and its match own these names. Never include them in preferences.
+    var nicknames: [Int: String] = [:]
+
+    static func limitedNickname(_ input: String) -> String {
+        var remaining = 12
+        return String(input.prefix { character in
+            remaining -= character.isASCII ? 1 : 2
+            return remaining >= 0
+        })
+    }
+
+    func playerName(_ player: Int, in language: AppLanguage) -> String {
+        let name = nicknames[player]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? language.text("玩家 %@", "Player %@", String(player)) : name
+    }
+
+    private static var preferenceKey: String {
+#if DEBUG
+        if let session = ProcessInfo.processInfo.environment["CUBEGIN_UI_TEST_SESSION"] {
+            return "match.settings.\(session)"
+        }
+#endif
+        return "match.settings"
+    }
+
+    static func restore(event: String? = nil, from defaults: UserDefaults = .standard) -> Self {
+        let key = preferenceKey
+        guard let id = event ?? defaults.string(forKey: key + ".lastEvent"),
+              events.contains(where: { $0.id == id }) else { return Self() }
+        var settings = Self(event: id)
+        let stored = defaults.dictionary(forKey: key + "." + id)
+        if let players = stored?["players"] as? Int, (2...4).contains(players) {
+            settings.players = players
+        }
+        if let format = stored?["format"] as? String, let value = MatchFormat(rawValue: format) {
+            settings.format = value
+        }
+        if let rounds = stored?["rounds"] as? Int, rounds == 0 || roundCounts.contains(rounds) {
+            settings.rounds = rounds == 0 ? nil : rounds
+        }
+        return settings
+    }
+
+    func remember(in defaults: UserDefaults = .standard) {
+        let key = Self.preferenceKey
+        defaults.set(["players": players, "format": format.rawValue, "rounds": rounds ?? 0] as [String: Any],
+                     forKey: key + "." + event)
+        defaults.set(event, forKey: key + ".lastEvent")
+    }
+
+    var rows: [[Int]] {
+        switch players {
+        case 2: [[1], [2]]
+        case 3: [[1], [2, 3]]
+        default: [[1, 2], [3, 4]]
+        }
+    }
+}
+
+private struct MatchSettingsView: View {
+    @Environment(\.locale) private var locale
+    @State private var settings = MatchSettings.restore()
+    @State private var showingScoring = false
+    @State private var showingNicknames = false
+    @State private var startedMatch = false
+
+    private var nicknameSummary: String? {
+        let count = settings.nicknames.values.count { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard count > 0 else { return nil }
+        return locale.appLanguage.text("已设置 %@ 人", "%@ set", String(count))
+    }
+
+    private var nicknameEditor: some View {
+        let language = locale.appLanguage
+        return NavigationStack {
+            Form {
+                CardSection {
+                    ForEach(1...settings.players, id: \.self) { player in
+                        let label = language.text("玩家 %@", "Player %@", String(player))
+                        HStack(spacing: 10) {
+                            Circle().fill(MatchSettings.playerColor(player)).frame(width: 8, height: 8)
+                            Text(label)
+                            TextField(language.text("昵称（选填）", "Nickname (optional)"), text: Binding(
+                                get: { settings.nicknames[player] ?? "" },
+                                set: { settings.nicknames[player] = MatchSettings.limitedNickname($0) }
+                            ))
+                            .multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.done)
+                            .accessibilityLabel(label)
+                            .accessibilityIdentifier("match.nickname.\(player)")
+                        }
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .appBackground()
+            .navigationTitle(language.text("玩家昵称", "Player nicknames"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(language.text("完成", "Done")) { showingNicknames = false }
+                        .accessibilityIdentifier("match.nicknames.done")
+                }
+            }
+        }
+    }
+
+    private var scoringDetails: some View {
+        let language = locale.appLanguage
+        return VStack(alignment: .leading, spacing: 16) {
+            ForEach(MatchFormat.allCases, id: \.self) { format in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(format.title(in: language)).font(.headline)
+                    Text(format.explanation(in: language))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("match.rules.\(format.rawValue)")
+                }
+            }
+        }
+        .padding(20)
+    }
+
+    private var scoringRow: some View {
+        let language = locale.appLanguage
+        let title = language.text("赛制", "Scoring")
+        return HStack(spacing: 0) {
+            Text(title).accessibilityHidden(true)
+            Button { showingScoring = true } label: {
+                Image(systemName: "info.circle")
+                    .font(.subheadline)
+                    .padding(.leading, 6)
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(language.text("赛制说明", "Scoring rules"))
+            .accessibilityIdentifier("match.format.info")
+            .popover(isPresented: $showingScoring, arrowEdge: .top) {
+                ViewThatFits(in: .vertical) {
+                    scoringDetails.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { scoringDetails }
+                }
+                .frame(idealWidth: 280, maxWidth: 300)
+                .presentationCompactAdaptation(.popover)
+            }
+            Spacer(minLength: 4)
+            Picker(title, selection: $settings.format) {
+                ForEach(MatchFormat.allCases, id: \.self) { format in
+                    Text(format.title(in: language)).tag(format)
+                }
+            }
+            .labelsHidden()
+            .accessibilityIdentifier("match.format")
+        }
+    }
+
+    var body: some View {
+        let language = locale.appLanguage
+        Form {
+            CardSection {
+                Picker(language.text("项目", "Event"), selection: Binding(
+                    get: { settings.event },
+                    set: { if $0 != settings.event { settings = MatchSettings.restore(event: $0) } }
+                )) {
+                    ForEach(MatchSettings.events) { event in
+                        Text(event.title(in: language)).tag(event.id)
+                    }
+                }
+                .accessibilityIdentifier("match.event")
+                Picker(language.text("人数", "Players"), selection: $settings.players) {
+                    ForEach(2...4, id: \.self) { count in
+                        Text(language.text("%@ 人", "%@ players", String(count))).tag(count)
+                    }
+                }
+                .accessibilityIdentifier("match.players")
+                scoringRow
+                Picker(language.text("轮次", "Rounds"), selection: $settings.rounds) {
+                    Text(language.text("无限", "Unlimited")).tag(nil as Int?)
+                    ForEach(MatchSettings.roundCounts, id: \.self) { count in
+                        Text(language.text("%@ 轮", count == 1 ? "%@ round" : "%@ rounds", String(count)))
+                            .tag(Optional(count))
+                    }
+                }
+                .accessibilityIdentifier("match.rounds")
+                cardRowButton {
+                    showingNicknames = true
+                } label: {
+                    settingsLinkLabel(language.text("玩家昵称", "Player nicknames"), detail: nicknameSummary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("match.nicknames")
+            }
+        }
+        .sheet(isPresented: $showingNicknames) {
+            nicknameEditor
+                .presentationDetents([.medium, .large])
+        }
+        .onAppear {
+            if startedMatch {
+                settings.nicknames.removeAll()
+                startedMatch = false
+            }
+        }
+        .onChange(of: settings.players) {
+            settings.nicknames = settings.nicknames.filter { $0.key <= settings.players }
+        }
+        .appBackground()
+        .navigationTitle(language.text("多人 PK", "Multiplayer"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    MatchHistoryView()
+                } label: {
+                    Image(uiImage: NavigationIcons.matchHistory)
+                        .offset(x: -0.5)
+                }
+                .accessibilityLabel(language.text("PK 历史", "Match history"))
+                .accessibilityIdentifier("match.history")
+            }
+        }
+        .contentMargins(.horizontal, LandscapeContentInsets.contentMargin - cardShadowInset, for: .scrollContent)
+        .safeAreaInset(edge: .bottom) {
+            NavigationLink {
+                MatchTimerView(settings: settings)
+                    .onAppear {
+                        guard !startedMatch else { return }
+                        AppTelemetry.record(.featureUsed(.match(.start(settings, replay: false))))
+                        startedMatch = true
+                        settings.remember()
+                    }
+            } label: {
+                Text(language.text("开始 PK", "Start Match"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.horizontal, LandscapeContentInsets.contentMargin)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("match.start")
+        }
+    }
 }
 
 private struct SettingsView: View {
@@ -3023,9 +3448,10 @@ private struct SettingsView: View {
             ) { .inspectionVoice($0 ? voice : .off) })
             .accessibilityIdentifier("settings.inspection.voice")
         }
-        Toggle(language.text("多盲报时", "Multi-Blind reminders"), isOn: SettingsSync.binding(
-            $multiVoiceEnabled, key: InspectionVoice.multiBlindEnabledKey
-        ) { $0 })
+        Toggle(language.text("多盲报时", "Multi-Blind reminders"), isOn: trackedSetting(
+            SettingsSync.binding($multiVoiceEnabled, key: InspectionVoice.multiBlindEnabledKey) { $0 },
+            as: FeatureSettingValue.multiBlindVoice
+        ))
         .accessibilityIdentifier("settings.multiBlind.voice")
         cardRowButton {
             path.append(.voice)
@@ -3200,7 +3626,10 @@ private struct SettingsView: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .voice:
-                    TimerVoiceSettingsView(voice: SettingsSync.binding($voice, key: InspectionVoice.voiceKey) { $0.rawValue })
+                    TimerVoiceSettingsView(voice: trackedSetting(
+                        SettingsSync.binding($voice, key: InspectionVoice.voiceKey) { $0.rawValue },
+                        as: FeatureSettingValue.announcementVoice
+                    ))
                 case .gestures: TimerGestureSettingsView()
                 case .imports: ResultsImportView(model: model)
                 case .clearResults: ClearResultsView(model: model)
