@@ -141,7 +141,7 @@ struct MatchReport: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var sharePages: [MatchSharePage] {
+    var sharePages: [MatchSharePage] {
         let pages = MatchSharePage.ranges(for: rounds.count)
         let date = shareRecordedAt(record.finishedAt, locale: locale)
         return pages.enumerated().map { index, range in
@@ -209,7 +209,7 @@ struct MatchReport: View {
 
     private func rankingRow(_ entry: MatchStanding?, large: Bool, sharing: Bool) -> some View {
         let byWins = settings.format == .wins
-        let named = !large && !settings.nicknames.isEmpty
+        let named = !sharing && !large && !settings.nicknames.isEmpty
         let labelFont: Font = sharing ? .caption2 : .caption.weight(.medium)
         let valueFont: Font = entry == nil ? labelFont : (sharing ? .caption.monospacedDigit() : .solveResult)
         let scoreFont = entry == nil ? valueFont : valueFont.weight(.semibold)
@@ -236,7 +236,7 @@ struct MatchReport: View {
                         }
                     }
                     .frame(width: named ? 18 : (large ? 35 : 25), alignment: .leading)
-                    player(entry.player)
+                    player(entry.player, sharing: sharing)
                 } else {
                     Text(language.text("排名", "Rank"))
                 }
@@ -257,13 +257,12 @@ struct MatchReport: View {
         .monospacedDigit()
     }
 
-    private func player(_ number: Int, stacked: Bool = false) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 5))
-        return layout {
+    private func player(_ number: Int, sharing: Bool) -> some View {
+        HStack(spacing: 5) {
             Circle().fill(MatchSettings.playerColor(number)).frame(width: 7, height: 7)
-            Text(settings.playerName(number, in: language))
+            Text(sharing ? language.text("玩家 %@", "Player %@", String(number)) : settings.playerName(number, in: language))
                 .fontWeight(.medium)
-                .lineLimit(stacked ? 2 : 1)
+                .lineLimit(1)
                 .multilineTextAlignment(.center)
                 .allowsTightening(true)
                 .minimumScaleFactor(0.5)
@@ -293,7 +292,7 @@ struct MatchReport: View {
         HStack(spacing: 7) {
             Text(language.text("轮次", "Round")).frame(width: 28)
             ForEach(1...settings.players, id: \.self) { number in
-                player(number, stacked: sharing && settings.players == 4 && !settings.nicknames.isEmpty)
+                player(number, sharing: sharing)
                     .frame(maxWidth: .infinity)
             }
         }

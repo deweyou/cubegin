@@ -83,6 +83,20 @@ struct UILayoutAnalyticsTests {
 
 @MainActor
 struct MatchTimerTests {
+    @Test func sharedMatchImagesIgnoreSessionNicknames() throws {
+        let round = try #require(MatchRecord.Round(scramble: "R U", timers: [.stopped(.seconds(8)), .stopped(.seconds(9))]))
+        let record = MatchRecord(settings: MatchSettings(), rounds: [round])
+        let live = MatchReport(record: record, nicknames: [1: "PrivateName"], finish: {}, replay: {})
+        let history = MatchReport(record: record, finish: {})
+        let namedPage = try #require(live.sharePages.first)
+        let anonymousPage = try #require(history.sharePages.first)
+        for thumbnail in [true, false] {
+            let named = try #require(namedPage.render(thumbnail)?.pngData())
+            let anonymous = try #require(anonymousPage.render(thumbnail)?.pngData())
+            #expect(named == anonymous)
+        }
+    }
+
     @Test func matchHistoryRoundTrip() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
