@@ -17,6 +17,10 @@ enum ScrambleRefreshTrigger: String {
     var usesPrefetch: Bool { self == .manual || self == .afterSolve }
 }
 
+enum DiagramSource: String {
+    case timer, match, relay, result
+}
+
 enum TimerPerformanceMetric {
     enum PreparationPath: String {
         case prefetchReady = "prefetch_ready"
@@ -60,7 +64,7 @@ enum TimerPerformanceMetric {
 
     case launchToTimerReady
     case scramblePreparation(trigger: ScrambleRefreshTrigger, path: PreparationPath, project: String, projectChanged: Bool)
-    case scrambleDiagram(PreparationPath)
+    case scrambleDiagram(PreparationPath, source: DiagramSource = .timer)
     case statisticsReady(trigger: StatisticsTrigger, solveCount: Int)
     case cloudSync(CloudSync)
 
@@ -93,7 +97,8 @@ enum TimerPerformanceMetric {
             fields["cache_hit"] = path == .prefetchReady ? "true" : "false"
             fields["project_changed"] = projectChanged ? "true" : "false"
             fields["scramble_project"] = Self.projectIDs.contains(project) ? "event_\(project)" : "other"
-        case .scrambleDiagram(let path):
+        case .scrambleDiagram(let path, let source):
+            fields["diagram_source"] = source.rawValue
             fields["preparation_path"] = path.rawValue
         case .statisticsReady(let trigger, let count):
             fields["trigger"] = trigger.rawValue
@@ -122,6 +127,8 @@ enum TimerPerformanceMetric {
 
 enum FailedOperation: String {
     case loadResults = "load_results"
+    case saveMatch = "save_match"
+    case loadMatches = "load_matches"
     case saveSolve = "save_solve"
     case editPenalty = "edit_penalty"
     case moveSolves = "move_solves"
@@ -150,13 +157,16 @@ struct OperationFailure {
     let operation: FailedOperation
     let reason: FailureReason
     let impact: FailureImpact
+    var diagramSource: DiagramSource?
 
     var fields: [String: String] {
-        [
+        var fields = [
             "operation": operation.rawValue,
             "reason": reason.rawValue,
             "impact": impact.rawValue
         ]
+        fields["diagram_source"] = diagramSource?.rawValue
+        return fields
     }
 }
 
@@ -218,7 +228,52 @@ struct DiagramRenderFailure: Equatable {
     }
 }
 
+enum ShareSource: String {
+    case single, average, statistics, match, matchHistory = "match_history"
+}
+
+enum MatchUse: Equatable {
+    case open, abandon, historyOpen, historyDetail
+    case start(event: String, players: Int, format: MatchFormat, rounds: Int?, replay: Bool)
+    case settle(limit: Int?, completed: Int)
+
+    static func start(_ settings: MatchSettings, replay: Bool) -> Self {
+        .start(event: settings.event, players: settings.players, format: settings.format,
+               rounds: settings.rounds, replay: replay)
+    }
+
+    var fields: [String: String] {
+        var fields = ["feature": "multiplayer_pk"]
+        switch self {
+        case .open: fields["action"] = "open"
+        case .abandon: fields["action"] = "abandon"
+        case .historyOpen: fields["action"] = "history_open"
+        case .historyDetail: fields["action"] = "history_detail"
+        case let .start(event, players, format, rounds, replay):
+            fields["action"] = "start"
+            fields["source"] = replay ? "replay" : "setup"
+            fields["cube_event"] = MatchSettings.events.contains { $0.id == event } ? "event_\(event)" : "other"
+            fields["player_count"] = String(players)
+            fields["match_format"] = format.rawValue
+            fields["round_limit"] = rounds.map(String.init) ?? "unlimited"
+        case let .settle(limit, completed):
+            fields["action"] = "settle"
+            fields["end_type"] = limit.map { completed >= $0 ? "completed" : "early" } ?? "unlimited"
+            fields["round_bucket"] = switch completed {
+            case 1: "1"
+            case 2...4: "2_4"
+            case 5...9: "5_9"
+            case 10...19: "10_19"
+            default: "20_plus"
+            }
+        }
+        return fields
+    }
+}
+
 enum FeatureUse: Equatable {
+    case toolsOpened, match(MatchUse)
+    case shareRequested(ShareSource), imageSaved(ShareSource)
     case assistOpened, assistMethodSelected(AssistMethod), assistReordered
     case assistMethodViewed(AssistMethod)
     case celebrationReplayed
@@ -232,6 +287,14 @@ enum FeatureUse: Equatable {
 
     var fields: [String: String] {
         switch self {
+        case .toolsOpened:
+            ["feature": "tools", "action": "open"]
+        case .match(let use):
+            use.fields
+        case .shareRequested(let source):
+            ["feature": "share", "action": "request", "source": source.rawValue]
+        case .imageSaved(let source):
+            ["feature": "share", "action": "save_image", "source": source.rawValue]
         case .assistOpened:
             ["feature": "assist_formula", "action": "open"]
         case .assistMethodSelected(let method):
@@ -276,6 +339,7 @@ enum ResultMoveScope: String {
 }
 
 enum FeatureSettingValue: Equatable {
+    case multiBlindVoice(Bool), announcementVoice(InspectionVoice)
     case theme(AppTheme), language(AppLanguage?), iCloudSync(Bool)
     case keepScreenOn(Bool), entryMethod(SolveEntryMethod), display(TimerDisplay), haptics(Bool)
     case startDelay(Int), inspection(Bool), trainingInspection(Bool), inspectionVoice(InspectionVoice)
@@ -283,6 +347,8 @@ enum FeatureSettingValue: Equatable {
 
     var key: String {
         switch self {
+        case .multiBlindVoice: "multi_blind_voice"
+        case .announcementVoice: "announcement_voice"
         case .theme: "theme"
         case .language: "language"
         case .iCloudSync: "icloud_sync"
@@ -306,9 +372,9 @@ enum FeatureSettingValue: Equatable {
         case .entryMethod(let method): method.rawValue
         case .display(let display): display.rawValue
         case .startDelay(let tenths): String(min(20, max(0, tenths)))
-        case .inspectionVoice(let voice): voice.rawValue
+        case .inspectionVoice(let voice), .announcementVoice(let voice): voice.rawValue
         case .swipe(_, let action): action.rawValue
-        case .iCloudSync(let enabled), .keepScreenOn(let enabled), .haptics(let enabled),
+        case .multiBlindVoice(let enabled), .iCloudSync(let enabled), .keepScreenOn(let enabled), .haptics(let enabled),
              .inspection(let enabled), .trainingInspection(let enabled), .includeDNF(let enabled):
             enabled ? "on" : "off"
         }
@@ -339,6 +405,13 @@ enum ProductEvent: Equatable {
     var fields: [String: String] {
         switch self {
         case .solveSaved(let project, let entryMethod):
+            if let relay = RelayProject.from(eventID: project) {
+                let type = switch relay {
+                case .interval: "range"
+                case .repeated: "repeat"
+                }
+                return ["cube_event": "event_relay", "relay_type": type, "entry_method": entryMethod.rawValue]
+            }
             let base = ScrambleCatalog.training.contains { $0.id == project }
                 ? project.split(separator: ".", maxSplits: 1).first.map(String.init)
                 : project
@@ -755,8 +828,8 @@ enum AppTelemetry {
         record(OperationFailure(operation: operation, reason: reason, impact: impact))
     }
 
-    static func record(_ failure: DiagramRenderFailure) {
-        record(OperationFailure(operation: .renderDiagram, reason: failure.reason, impact: .degraded),
+    static func record(_ failure: DiagramRenderFailure, source: DiagramSource = .timer) {
+        record(OperationFailure(operation: .renderDiagram, reason: failure.reason, impact: .degraded, diagramSource: source),
                diagnosticTags: failure.diagnosticTags)
     }
 

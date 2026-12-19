@@ -81,6 +81,381 @@ struct UILayoutAnalyticsTests {
     }
 }
 
+@MainActor
+struct MatchTimerTests {
+    @Test func matchHistoryRoundTrip() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = MatchHistoryStore(directory: directory)
+        let empty = try await store.load()
+        #expect(empty.records.isEmpty && !empty.failed)
+        #expect(MatchRecord.Round(scramble: "R", timers: [.idle, .stopped(.seconds(10))]) == nil)
+        let timers: [MatchTimer] = [.stopped(.milliseconds(10123), penalty: .plusTwo),
+                                    .stopped(MatchTimer.limit, penalty: .dnf)]
+        let round = try #require(MatchRecord.Round(scramble: "R U", timers: timers))
+        let settings = MatchSettings(format: .wins, event: "222", nicknames: [1: "PrivateName"])
+        let first = MatchRecord(settings: settings, rounds: [round], finishedAt: Date(timeIntervalSince1970: 123))
+        let second = MatchRecord(settings: settings, rounds: [round, round], finishedAt: Date(timeIntervalSince1970: 456))
+        try await store.save(second)
+        try await store.save(first)
+        try await store.save(first)
+        let loaded = try await MatchHistoryStore(directory: directory).load()
+        #expect(!loaded.failed)
+        #expect(loaded.records.map(\.id) == [second.id, first.id])
+        let match = try #require(loaded.records.last)
+        #expect(match.finishedAt == first.finishedAt && match.event == "222" && match.format == .wins)
+        #expect(match.rounds.first?.scramble == "R U")
+        #expect(match.timers == [timers])
+        let json = try String(contentsOf: directory.appending(path: first.id.uuidString + ".json"), encoding: .utf8)
+        #expect(!json.contains("PrivateName"))
+        try Data("broken".utf8).write(to: directory.appending(path: "bad.json"))
+        let partial = try await store.load()
+        #expect(partial.failed && partial.records.count == 2)
+    }
+
+    @Test func sharedReportKeepsAllRoundNumbers() {
+        #expect(MatchSharePage.ranges(for: 5) == [0..<5])
+        #expect(MatchSharePage.ranges(for: 50) == [0..<50])
+        #expect(MatchSharePage.ranges(for: 101) == [0..<50, 50..<100, 100..<101])
+    }
+
+    @Test func onlyFirstStopCelebratesIncludingSimultaneousTouches() {
+        let start = ContinuousClock.now
+        let running: [MatchTimer] = [.running(since: start), .running(since: start + .seconds(1)), .idle]
+        var stopped: [MatchTimer] = [.stopped(.seconds(5)), .stopped(.seconds(4)), .idle]
+        #expect(MatchTimer.firstFinishers(from: running, to: stopped) == [1, 2])
+        stopped[0] = .stopped(.milliseconds(5_001))
+        #expect(MatchTimer.firstFinishers(from: running, to: stopped) == [2])
+        var later = stopped
+        later[1].togglePenalty(.plusTwo)
+        later[2] = .stopped(.seconds(3))
+        #expect(MatchTimer.firstFinishers(from: stopped, to: later).isEmpty)
+        #expect(MatchTimer.firstFinishers(from: running, to: [.stopped(MatchTimer.limit), .idle, .idle]).isEmpty)
+    }
+
+    @Test func plusTwoIsReversibleAndUpdatesTies() {
+        let now = ContinuousClock.now
+        var timers: [MatchTimer] = [.stopped(.milliseconds(59_123)), .stopped(.milliseconds(60_123)), .idle]
+        timers[2].togglePenalty(.plusTwo)
+        #expect(timers[2] == .idle)
+        timers[2] = .stopped(.milliseconds(59_123))
+        #expect(MatchTimer.fastestPlayers(in: timers) == [1, 3])
+        timers[0].togglePenalty(.plusTwo)
+        #expect(timers[0].resultMilliseconds(at: now) == 61_123)
+        #expect(MatchTimer.fastestPlayers(in: timers) == [3])
+        timers[2].togglePenalty(.plusTwo)
+        #expect(MatchTimer.fastestPlayers(in: timers) == [2])
+        timers[0].togglePenalty(.plusTwo)
+        #expect(timers[0] == .stopped(.milliseconds(59_123)))
+        #expect(MatchTimer.fastestPlayers(in: timers) == [1])
+        var limit = MatchTimer.stopped(MatchTimer.limit)
+        limit.togglePenalty(.plusTwo)
+        #expect(TimerModel.displayParts(milliseconds: limit.resultMilliseconds(at: now)).joined() == "10:00:01.999")
+    }
+
+    @Test func pairedDiagramsKeepReadableSizeWithinStripBudget() {
+        #expect(MatchScrambleLayout.diagramHeight(size: CGSize(width: 430, height: 932)) == nil)
+        #expect(MatchScrambleLayout.diagramHeight(size: CGSize(width: 900, height: 639)) == nil)
+        #expect(MatchScrambleLayout.diagramHeight(size: CGSize(width: 951, height: 669)) == 67)
+        #expect(MatchScrambleLayout.diagramHeight(size: CGSize(width: 1024, height: 1366)) == 112)
+    }
+
+    @Test func facingScramblesOnCompactPhonesAndWideWindows() {
+        let pad = CGSize(width: 1032, height: 1376)
+        #expect(MatchScrambleLayout.stripLimit(size: pad, event: "minx", compactFacing: false, padMinx: true) == pad.height * 0.35)
+        #expect(MatchScrambleLayout.facingFontSizes(width: pad.width, padMinx: true).last == 15)
+        let phone = CGSize(width: 402, height: 874)
+        #expect(MatchScrambleLayout.diagramHeight(size: phone, compactFacing: true) == 80)
+        for event in ["777", "minx"] {
+            #expect(MatchScrambleLayout.diagramHeight(size: phone, compactFacing: true, event: event) == 112)
+            #expect(MatchScrambleLayout.diagramHeight(size: phone, event: event) == nil)
+        }
+        #expect(MatchScrambleLayout.facingFontSizes(width: phone.width, compactFacing: true) == [18, 16, 15])
+        #expect(MatchScrambleLayout.facingFontSizes(width: phone.width).isEmpty)
+        #expect(MatchScrambleLayout.facingFontSizes(width: 599).isEmpty)
+        #expect(MatchScrambleLayout.facingFontSizes(width: 600).last == 18)
+        #expect(MatchScrambleLayout.facingFontSizes(width: 669).first == 22)
+    }
+
+    @Test func fastestPlayersShareDisplayedTiesOnlyAfterEveryoneStops() {
+        var timers: [MatchTimer] = [.stopped(.seconds(12)), .stopped(.seconds(10)), .running(since: .now)]
+        #expect(MatchTimer.fastestPlayers(in: timers).isEmpty)
+        timers[2] = .stopped(.seconds(11))
+        #expect(MatchTimer.fastestPlayers(in: timers) == [2])
+        timers[2] = .stopped(.seconds(10) + .microseconds(100))
+        #expect(MatchTimer.fastestPlayers(in: timers) == [2, 3])
+    }
+
+    @Test func matchFormatsUseCompletedRoundsAndDifferentWinners() {
+        #expect(MatchSettings().rounds == 5)
+        #expect(MatchSettings().format == .average)
+        let rounds: [[MatchTimer]] = [
+            [.stopped(.seconds(8)), .stopped(.seconds(10))],
+            [.stopped(.seconds(9)), .stopped(.seconds(10))],
+            [.stopped(.seconds(20)), .stopped(.seconds(10))],
+            [.idle, .stopped(.seconds(1))]
+        ]
+        let average = MatchStanding.standings(rounds: rounds, format: .average)
+        #expect(average.first?.player == 2)
+        #expect(average.first?.average == 10_000)
+        let wins = MatchStanding.standings(rounds: rounds, format: .wins)
+        #expect(wins.first?.player == 1)
+        #expect(wins.first?.wins == 2)
+    }
+
+    @Test func matchAverageCountsPenaltiesAndBreaksTiesByBestSingle() {
+        let invalid = MatchTimer.stopped(.seconds(1), penalty: .dnf)
+        let rounds: [[MatchTimer]] = [
+            [.stopped(.seconds(7)), .stopped(.seconds(8)), invalid],
+            [.stopped(.seconds(8), penalty: .plusTwo), .stopped(.seconds(10)), invalid],
+            [.stopped(.seconds(10)), .stopped(.seconds(10)), invalid],
+            [.stopped(.seconds(10)), .stopped(.seconds(10)), invalid],
+            [invalid, .stopped(.seconds(11)), invalid]
+        ]
+        let average = MatchStanding.standings(rounds: rounds, format: .average)
+        #expect(average.map(\.average) == [10_000, 10_000, nil])
+        #expect(average.map(\.rank) == [1, 2, nil])
+        #expect(average.first?.player == 1)
+        let wins = MatchStanding.standings(rounds: rounds, format: .wins)
+        #expect(wins.map(\.wins) == [4, 4, 0])
+        #expect(wins.map(\.rank) == [1, 1, nil])
+    }
+
+    @Test(arguments: [(4, 0), (5, 1), (20, 1), (21, 2), (50, 3), (100, 5), (1000, 50)])
+    func matchAverageTrimsByActualRoundCount(count: Int, trim: Int) {
+        let invalid = MatchTimer.stopped(.seconds(1), penalty: .dnf)
+        var rounds = (0..<count).map { index in
+            [index < trim ? invalid : MatchTimer.stopped(.seconds(10))]
+        }
+        #expect(MatchStanding.standings(rounds: rounds, format: .average).first?.average == 10_000)
+        rounds[trim] = [invalid]
+        #expect(MatchStanding.standings(rounds: rounds, format: .average).first?.average == nil)
+    }
+
+    @Test func matchRoundGateRejectsLateAndOverlappingTouches() {
+        var gate = MatchStartGate()
+        let now = ContinuousClock.now
+        gate.reset(at: now)
+        let early = gate.allowsPress(at: now + .milliseconds(499), otherTouches: false)
+        #expect(!early)
+        let held = gate.allowsPress(at: now + .seconds(2), otherTouches: true)
+        #expect(!held)
+        let fresh = gate.allowsPress(at: now + .seconds(3), otherTouches: false)
+        #expect(fresh)
+        let concurrent = gate.allowsPress(at: now + .seconds(3), otherTouches: true)
+        #expect(concurrent)
+    }
+
+    @Test func matchDNFExcludesPlayersAndReplacesPlusTwo() {
+        var timers: [MatchTimer] = [.stopped(.seconds(1)), .stopped(.seconds(2))]
+        timers[0].togglePenalty(.plusTwo)
+        timers[0].togglePenalty(.dnf)
+        #expect(timers[0].resultMilliseconds(at: .now) == 1000)
+        #expect(MatchTimer.fastestPlayers(in: timers) == [2])
+        timers[1].togglePenalty(.dnf)
+        #expect(MatchTimer.fastestPlayers(in: timers).isEmpty)
+        timers[0].togglePenalty(.dnf)
+        #expect(MatchTimer.fastestPlayers(in: timers) == [1])
+    }
+
+    @Test func threePlayerTouchesFollowOffsetScramble() {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 900)
+        let rows = MatchSettings(players: 3).rows
+        func player(_ x: CGFloat, _ y: CGFloat) -> Int? {
+            MatchContacts.playerIndex(at: CGPoint(x: x, y: y), bounds: bounds, rows: rows, strip: 320..<420)
+        }
+        #expect(player(300, 319) == 0)
+        #expect(player(100, 320) == nil)
+        #expect(player(300, 419) == nil)
+        #expect(player(100, 420) == 1)
+        #expect(player(300, 430) == 2)
+    }
+
+    @Test func matchEdgeTapUsesOriginalTimeAndRecognizesOnlyHorizontalSwipes() {
+        let now = ContinuousClock.now
+        let contact = MatchContacts.Contact(index: 0, origin: CGPoint(x: 12, y: 60), canExit: false, pressedAt: now)
+        #expect(contact.isBackSwipe(to: CGPoint(x: 160, y: 70)))
+        #expect(!contact.isBackSwipe(to: CGPoint(x: 12, y: 60)))
+        #expect(!contact.isBackSwipe(to: CGPoint(x: 100, y: 190)))
+        var timer = MatchTimer.running(since: now - .seconds(2))
+        timer.press(at: contact.pressedAt, delay: .zero)
+        #expect(timer.resultMilliseconds(at: now + .seconds(1)) == 2000)
+    }
+
+    @Test func fourContactsKeepTheirPlayerAndIgnoreDuplicateFingers() {
+        let fingers = (0..<5).map { _ in NSObject() }
+        let bounds = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let rows = MatchSettings(players: 4).rows
+        var contacts = MatchContacts()
+        for index in [2, 3, 1, 0, 4] {
+            let point = CGPoint(x: index % 2 * 201 + 100, y: index % 4 / 2 * 437 + 200)
+            let player = contacts.begin(ObjectIdentifier(fingers[index]), at: point, bounds: bounds,
+                                        rows: rows, strip: 400..<474, canExit: false, now: .now)
+            #expect(player == (index == 4 ? nil : index))
+        }
+        let duplicate = contacts.end(ObjectIdentifier(fingers[4]))
+        #expect(duplicate == nil)
+        for index in [3, 1, 0, 2] {
+            let released = contacts.end(ObjectIdentifier(fingers[index]))
+            #expect(released?.index == index)
+        }
+        #expect(contacts.isEmpty)
+    }
+
+    @Test func fourTimersStartAndStopTogetherOrIndependently() {
+        let now = ContinuousClock.now
+        for staggerStart in [false, true] {
+            for staggerStop in [false, true] {
+                var timers = Array(repeating: MatchTimer.idle, count: 4)
+                for index in timers.indices {
+                    let offset = Duration.milliseconds(staggerStart ? index * 100 : 0)
+                    timers[index].press(at: now + offset, delay: .milliseconds(200))
+                    timers[index].release(at: now + offset + .milliseconds(200))
+                }
+                for index in timers.indices.reversed() {
+                    let offset = Duration.milliseconds(staggerStop ? (3 - index) * 150 : 0)
+                    let stop = now + .seconds(5) + offset
+                    timers[index].press(at: stop, delay: .seconds(1))
+                    timers[index].release(at: stop + .seconds(1))
+                    timers[index].press(at: stop + .seconds(2), delay: .zero)
+                    let elapsed = 4800 + (staggerStop ? (3 - index) * 150 : 0) - (staggerStart ? index * 100 : 0)
+                    #expect(timers[index] == .stopped(.milliseconds(elapsed)))
+                    let remaining = timers.prefix(index).allSatisfy { $0.isRunning }
+                    #expect(remaining)
+                }
+            }
+        }
+    }
+
+    @Test func cancelledHoldAndLongMatch() {
+        let now = ContinuousClock.now
+        var timer = MatchTimer.idle
+        timer.press(at: now, delay: .milliseconds(300))
+        timer.release(at: now + .milliseconds(299))
+        #expect(timer == .idle)
+        timer.press(at: now, delay: .zero)
+        timer.cancel()
+        timer.release(at: now)
+        #expect(timer == .idle)
+        timer.press(at: now, delay: .zero)
+        timer.release(at: now)
+        for (offset, expected) in [(59_999, "59.999"), (60_000, "1:00.000"), (3_600_000, "1:00:00.000"),
+                                   (35_999_999, "9:59:59.999"), (36_001_000, "9:59:59.999")] {
+            #expect(TimerModel.format(timer.seconds(at: now + .milliseconds(offset))) == expected)
+        }
+        timer.press(at: now + .seconds(36_001), delay: .zero)
+        #expect(timer == .stopped(MatchTimer.limit))
+    }
+}
+
+@MainActor
+struct ToolGridTests {
+    @Test func matchNicknamesStayInThisMatch() throws {
+        let suite = "MatchNames." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var match = MatchSettings()
+        match.nicknames = [1: "  Cubegin  ", 2: "   "]
+        #expect(match.playerName(1, in: .chinese) == "Cubegin")
+        #expect(match.playerName(2, in: .english) == "Player 2")
+        #expect(MatchSettings.limitedNickname("一二三四五六七") == "一二三四五六")
+        #expect(MatchSettings.limitedNickname("abcdefghijklmn") == "abcdefghijkl")
+        #expect(MatchSettings.limitedNickname("魔方123456👍🏽X") == "魔方123456👍🏽")
+        match.remember(in: defaults)
+        #expect(MatchSettings.restore(from: defaults).nicknames.isEmpty)
+        #expect(!String(describing: defaults.persistentDomain(forName: suite)).contains("Cubegin"))
+    }
+
+    @Test func matchPreferencesRememberOnlyStartedEvents() throws {
+        let suite = "MatchSettingsTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(MatchSettings.restore(from: defaults).event == "333")
+        let cube = MatchSettings(players: 4, rounds: nil, format: .wins, event: "333")
+        cube.remember(in: defaults)
+        var other = MatchSettings.restore(event: "222", from: defaults)
+        #expect(other.players == 2 && other.rounds == 5 && other.format == .average)
+        other.players = 3
+        other.rounds = 10
+        #expect(MatchSettings.restore(from: defaults).event == "333")
+        other.remember(in: defaults)
+        let last = MatchSettings.restore(from: defaults)
+        #expect(last.event == "222" && last.players == 3 && last.rounds == 10 && last.format == .average)
+        let restored = MatchSettings.restore(event: "333", from: defaults)
+        #expect(restored.players == 4 && restored.rounds == nil && restored.format == .wins)
+        #expect(MatchSettings.restore(event: "333bf", from: defaults).event == "333")
+    }
+
+    @Test func matchRowsKeepEachPlayerOnce() {
+        for count in 2...4 {
+            let settings = MatchSettings(players: count)
+            #expect(settings.rows.flatMap { $0 } == Array(1...count))
+            #expect(settings.rows.count == 2)
+        }
+    }
+
+    @Test func matchExcludesBlindfoldedAndMultiPuzzleEvents() async throws {
+        let ids = MatchSettings.events.map(\.id)
+        #expect(ids == ["333", "222", "444", "555", "666", "777", "333oh",
+                        "clock", "minx", "pyram", "skewb", "sq1", "fto"])
+        let standard = Set(ScrambleCatalog.standard.map(\.id))
+        #expect(standard.isSuperset(of: ["333bld", "444bld", "555bld", MultiBlind.event]))
+        for id in ids {
+            let algorithm = try await Engine.algorithm(event: id)
+            #expect(!algorithm.isEmpty, "\(id)")
+            let svg = try await Engine.diagram(event: id, algorithm: algorithm)
+            #expect(svg.contains("<svg"), "\(id)")
+        }
+    }
+
+    @Test func padGridKeepsTwoColumnsWithinTheContentLimit() {
+        let wide = ToolGrid.Metrics(availableWidth: 1328, count: 5, isPad: true)
+        #expect(wide.columns == 2)
+        #expect(wide.width == 374)
+        #expect(wide.height == 160)
+        let narrow = ToolGrid.Metrics(availableWidth: 332, count: 2, isPad: true)
+        #expect(narrow.width == 160)
+        #expect(narrow.height == 90)
+        #expect(ToolGrid.Metrics(availableWidth: 311, count: 2, isPad: true).columns == 1)
+        #expect(ToolGrid.Metrics(availableWidth: 976, count: 1, isPad: true).height == 110)
+    }
+
+    @Test(arguments: [272, 327, 354, 640])
+    func singlePhoneToolFillsContentWidth(width: CGFloat) {
+        let card = ToolGrid.Metrics(availableWidth: width, count: 1)
+        #expect(card.width == width)
+        #expect(card.height == 110)
+    }
+
+    @Test func adaptsColumnsToAvailableWidthAndCapsSparseRows() {
+        let pair = ToolGrid.Metrics(availableWidth: 1328, count: 2)
+        #expect(pair.columns == 2)
+        #expect(pair.width == 280)
+        #expect(pair.height * 3 == pair.width * 2)
+        #expect(ToolGrid.Metrics(availableWidth: 976, count: 6).columns == 4)
+        #expect(ToolGrid.Metrics(availableWidth: 1328, count: 6).columns == 5)
+        #expect(ToolGrid.Metrics(availableWidth: 311, count: 2).columns == 1)
+        #expect(ToolGrid.Metrics(availableWidth: 312, count: 2).columns == 2)
+    }
+
+    @Test(arguments: [1, 2, 3, 4])
+    func compactGridWrapsAfterTwoCards(count: Int) {
+        let grid = ToolGrid() {
+            ForEach(0..<count, id: \.self) { _ in
+                Color.clear
+            }
+        }
+        let host = UIHostingController(rootView: grid)
+        let size = host.sizeThatFits(in: CGSize(width: 332, height: 800))
+        let expectedHeight: CGFloat = switch count {
+        case 1: 110
+        case 2: 320.0 / 3
+        default: 640.0 / 3 + 12
+        }
+        #expect(abs(size.height - expectedHeight) < 1)
+    }
+}
+
 struct AppLanguageTests {
     @Test func translationTablesShareKeysAndFormatArguments() throws {
         var reference: Set<String>?
@@ -188,6 +563,35 @@ struct AnalyticsIdentityStartupTests {
 
 @MainActor
 struct TimerModelTests {
+    @Test func matchAnalyticsExcludeNamesAndDistinguishReplayAndUnlimitedRounds() {
+        var settings = MatchSettings()
+        settings.nicknames = [1: "Private"]
+        settings.rounds = nil
+        let start = FeatureUse.match(.start(settings, replay: false)).fields
+        #expect(start == ["feature": "multiplayer_pk", "action": "start", "source": "setup",
+                          "cube_event": "event_333", "player_count": "2", "match_format": "average",
+                          "round_limit": "unlimited"])
+        #expect(MatchUse.start(settings, replay: true).fields["source"] == "replay")
+        #expect(MatchUse.settle(limit: nil, completed: 25).fields ==
+                ["feature": "multiplayer_pk", "action": "settle", "end_type": "unlimited", "round_bucket": "20_plus"])
+        #expect(MatchUse.settle(limit: 5, completed: 3).fields["end_type"] == "early")
+        #expect(MatchUse.settle(limit: 5, completed: 5).fields["end_type"] == "completed")
+        #expect(FeatureUse.shareRequested(.matchHistory).fields ==
+                ["feature": "share", "action": "request", "source": "match_history"])
+        #expect(FeatureUse.imageSaved(.statistics).fields["action"] == "save_image")
+        #expect(FeatureSettingValue.multiBlindVoice(false).value == "off")
+        #expect(FeatureSettingValue.announcementVoice(.male).key == "announcement_voice")
+    }
+
+    @Test func relayAnalyticsKeepMultiBlindSeparateAndRejectUnknownProjects() {
+        #expect(ProductEvent.solveSaved(project: RelayProject.interval(2, 5).eventID, entryMethod: .timer).fields ==
+                ["cube_event": "event_relay", "relay_type": "range", "entry_method": "timer"])
+        #expect(ProductEvent.solveSaved(project: RelayProject.repeated("333", 10).eventID, entryMethod: .manual).fields ==
+                ["cube_event": "event_relay", "relay_type": "repeat", "entry_method": "manual"])
+        #expect(ProductEvent.solveSaved(project: MultiBlind.event, entryMethod: .timer).fields["cube_event"] == "event_333mbf")
+        #expect(ProductEvent.solveSaved(project: "relay:repeat:private:3", entryMethod: .timer).fields["cube_event"] == "other")
+    }
+
     @Test func productEventFieldsUseTheApprovedValues() {
         #expect(ProductEvent.solveSaved(project: "333.pll", entryMethod: .timer).fields ==
                 ["cube_event": "event_333", "entry_method": "timer"])
@@ -343,13 +747,19 @@ struct TimerModelTests {
 
     @Test
     func serializesTheSharedFailureSchema() {
-        let failure = OperationFailure(operation: .renderDiagram, reason: .webContentTerminated, impact: .degraded)
+        let failure = OperationFailure(operation: .renderDiagram, reason: .webContentTerminated,
+                                       impact: .degraded, diagramSource: .match)
         #expect(OperationFailure.eventName == "operation_failed")
         #expect(failure.fields == [
             "operation": "render_diagram",
             "reason": "web_content_terminated",
-            "impact": "degraded"
+            "impact": "degraded",
+            "diagram_source": "match"
         ])
+        let partial = OperationFailure(operation: .loadMatches, reason: .validationFailed, impact: .degraded)
+        #expect(partial.fields == ["operation": "load_matches", "reason": "validation_failed", "impact": "degraded"])
+        let write = OperationFailure(operation: .saveMatch, reason: .writeFailed, impact: .blocked)
+        #expect(write.fields == ["operation": "save_match", "reason": "write_failed", "impact": "blocked"])
     }
 
     @Test
@@ -399,7 +809,10 @@ struct TimerModelTests {
 
         let diagram = TimerPerformanceMetric.scrambleDiagram(.prefetchReady)
         let diagramFields = diagram.parameters(duration: .milliseconds(2))
-        #expect(Set(diagramFields.keys) == ["operation", "outcome", "duration_ms", "preparation_path"])
+        #expect(Set(diagramFields.keys) == ["operation", "outcome", "duration_ms", "preparation_path", "diagram_source"])
+        #expect(diagramFields["diagram_source"] as? String == "timer")
+        let match = TimerPerformanceMetric.scrambleDiagram(.onDemand, source: .match)
+        #expect(match.parameters(duration: .milliseconds(1))["diagram_source"] as? String == "match")
         #expect(diagramFields["operation"] as? String == "scramble_diagram_ready")
         #expect(diagramFields["preparation_path"] as? String == "prefetch_ready")
     }

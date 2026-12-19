@@ -783,7 +783,7 @@ private struct RelayScrambleDiagram: View {
         let language = locale.appLanguage
         ZStack {
             if let scramble {
-                SVGView(request: .init(scramble), nextRequest: nil, alignment: .center, renderResult: $result)
+                SVGView(request: .init(scramble), nextRequest: nil, alignment: .center, renderResult: $result, source: .relay)
                     .id(attempt)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

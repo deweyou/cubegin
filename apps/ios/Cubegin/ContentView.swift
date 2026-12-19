@@ -55,7 +55,7 @@ struct ContentView: View {
     private var isPreparingScramble: Bool {
         model.draft == nil && (model.busy || (model.scramble != nil && !isScrambleReady))
     }
-    @State private var confettiBurst: TimerConfettiBurst?
+    @State private var confettiBurst: (record: SolveCelebration, effect: TimerConfetti)?
     @State private var showsCelebrationToast = false
     @State private var celebrationScoreMotion = CelebrationScoreMotion.rest
     @Environment(\.locale) private var locale
@@ -427,7 +427,7 @@ struct ContentView: View {
                 }
             }
         }
-        .task(id: confettiBurst?.start) {
+        .task(id: confettiBurst?.effect.start) {
             guard confettiBurst != nil else { return }
             do {
                 if !reduceMotion { try await Task.sleep(for: .milliseconds(150)) }
@@ -1187,10 +1187,10 @@ struct ContentView: View {
                 return AttributedString(readout, attributes: AttributeContainer.font(font.monospacedDigit()))
             }
             let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
-            return timerReadout(seconds, fontSize: fontSize, showsPlus: false)
+            return TimerModel.timerReadout(seconds, fontSize: fontSize, showsPlus: false)
         }
         if let draft = model.draft {
-            return timerReadout(draft.seconds, fontSize: fontSize, showsPlus: false)
+            return TimerModel.timerReadout(draft.seconds, fontSize: fontSize, showsPlus: false)
         }
         return finishedTimerReadout(model.lastSolve, fontSize: fontSize,
                                     showsPlus: UIDevice.current.userInterfaceIdiom == .pad)
@@ -1204,8 +1204,8 @@ struct ContentView: View {
         if solve?.penalty == .dnf {
             return AttributedString("DNF", attributes: AttributeContainer.font(.system(size: fontSize, design: .rounded)))
         }
-        return timerReadout(solve?.resultSeconds ?? 0, fontSize: fontSize,
-                            showsPlus: showsPlus && solve?.penalty == .plusTwo)
+        return TimerModel.timerReadout(solve?.resultSeconds ?? 0, fontSize: fontSize,
+                                       showsPlus: showsPlus && solve?.penalty == .plusTwo)
     }
 
     private func readoutCenterAdjustment(fontSize: CGFloat, scale: CGFloat, weight: UIFont.Weight) -> CGFloat {
@@ -1282,13 +1282,9 @@ struct ContentView: View {
             guard model.canPerformPostSolveAction(for: solve.id) else { return }
             model.togglePenalty(penalty)
         } label: {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(solve.penalty == penalty ? Color.accentColor : Color.secondary)
+            TimerPenaltyLabel(title: title, selected: solve.penalty == penalty,
+                              minimumWidth: compactControlSize, horizontalOffset: horizontalOffset)
                 .opacity(solve.allowsPenaltyChange || solve.penalty == penalty ? 1 : 0.5)
-                .modifier(CompactControlTarget(minimumWidth: compactControlSize, horizontalOffset: horizontalOffset))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -1307,22 +1303,6 @@ struct ContentView: View {
         }
         return ceil(width(wholeTime, size: fontSize, weight: .regular)
             + width(fraction, size: fontSize * 0.55, weight: .bold))
-    }
-
-    private func timerReadout(_ seconds: Double, fontSize: CGFloat, showsPlus: Bool) -> AttributedString {
-        var parts = TimerModel.displayParts(seconds)
-        if showsPlus {
-            parts[parts.count - 1] += "+"
-        }
-        var readout = AttributedString()
-        for (index, part) in parts.enumerated() {
-            let isMilliseconds = index == parts.count - 1
-            let size = isMilliseconds ? fontSize * 0.55 : fontSize
-            var run = AttributedString(part)
-            run.font = .system(size: size, weight: isMilliseconds ? .bold : .regular, design: .rounded).monospacedDigit()
-            readout.append(run)
-        }
-        return readout
     }
 
     private func scrambleFormula(width: CGFloat, fontScale: CGFloat) -> some View {
@@ -1441,7 +1421,7 @@ struct ContentView: View {
     private func playCelebration(_ record: SolveCelebration) {
         showsCelebrationToast = false
         celebrationScoreMotion = .rest
-        confettiBurst = TimerConfettiBurst(record: record)
+        confettiBurst = (record, TimerConfetti())
     }
 
     private func stopCelebration() {
@@ -1453,7 +1433,7 @@ struct ContentView: View {
     @ViewBuilder
     private var celebrationConfetti: some View {
         if let confettiBurst, isTimerActive, !showsTimingLayout {
-            confettiBurst.view(reduceMotion: reduceMotion)
+            confettiBurst.effect.view(reduceMotion: reduceMotion)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -1609,7 +1589,7 @@ struct RecordCrownRenderer: TextRenderer {
     }
 }
 
-private struct TimerConfettiBurst {
+struct TimerConfetti {
     static let duration = 1.2
     private static let colors: [Color] = [
         .pink, .orange, .yellow, .green, .cyan, .blue, .purple
@@ -1625,7 +1605,6 @@ private struct TimerConfettiBurst {
         let color: Color
     }
 
-    let record: SolveCelebration
     let start = ContinuousClock.now
 
     private let particles = (0..<64).map { index in
@@ -1696,6 +1675,22 @@ private struct LandscapeScrambleLayout: Layout {
         formula?.place(at: CGPoint(x: bounds.midX, y: top), anchor: .top, proposal: formulaProposal)
         diagram.place(at: CGPoint(x: bounds.midX, y: top + formulaHeight + gap),
                       anchor: .top, proposal: ProposedViewSize(diagramSize))
+    }
+}
+
+struct TimerPenaltyLabel: View {
+    let title: String
+    let selected: Bool
+    let minimumWidth: CGFloat
+    let horizontalOffset: CGFloat
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .modifier(CompactControlTarget(minimumWidth: minimumWidth, horizontalOffset: horizontalOffset))
     }
 }
 
@@ -2116,18 +2111,26 @@ struct SVGView: UIViewRepresentable {
     let nextRequest: Request?
     var alignment: ContentAlignment = .bottomTrailing
     var renderResult: Binding<RenderResult?>?
+    var source: DiagramSource = .timer
     @Environment(\.scenePhase) private var scenePhase
+
+#if DEBUG
+    var stallForTesting = false
+#endif
 
     func makeUIView(context: Context) -> UIView { UIView() }
 
     func updateUIView(_ view: UIView, context: Context) {
+#if DEBUG
+        context.coordinator.stallForTesting = stallForTesting
+#endif
         context.coordinator.renderResult = renderResult
         context.coordinator.setAlignment(alignment)
         context.coordinator.update(in: view, request: request, nextRequest: nextRequest,
                                    isForeground: scenePhase == .active)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(source: source) }
 
     static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
         coordinator.stop()
@@ -2183,6 +2186,7 @@ struct SVGView: UIViewRepresentable {
         var renderResult: Binding<RenderResult?>?
 
 #if DEBUG
+        fileprivate var stallForTesting = false
         private static let stallsRenderingForUITest: Bool = {
             let environment = ProcessInfo.processInfo.environment
             return environment["CUBEGIN_UI_TEST_DIAGRAM_TIMEOUT"] == "1"
@@ -2190,14 +2194,17 @@ struct SVGView: UIViewRepresentable {
         }()
 #endif
 
-        init(timeout: Duration = .seconds(2),
+        private let source: DiagramSource
+
+        init(source: DiagramSource = .timer, timeout: Duration = .seconds(2),
              loadPage: @escaping @MainActor (WKWebView, String) -> WKNavigation? = {
                  $0.loadHTMLString($1, baseURL: nil)
              },
-             onFailure: @escaping @MainActor (DiagramRenderFailure) -> Void = { AppTelemetry.record($0) }) {
+             onFailure: (@MainActor (DiagramRenderFailure) -> Void)? = nil) {
+            self.source = source
             self.timeout = timeout
             self.loadPage = loadPage
-            self.onFailure = onFailure
+            self.onFailure = onFailure ?? { AppTelemetry.record($0, source: source) }
         }
 
         func setAlignment(_ value: ContentAlignment) {
@@ -2294,7 +2301,7 @@ struct SVGView: UIViewRepresentable {
             slot.isReady = false
             slot.view.isHidden = request != requested || visible != nil
 #if DEBUG
-            if Self.stallsRenderingForUITest { return }
+            if stallForTesting || Self.stallsRenderingForUITest { return }
 #endif
             let encodedSVG = Data(request.svg.utf8).base64EncodedString()
             slot.navigation = loadPage(slot.view, """
@@ -2319,7 +2326,7 @@ struct SVGView: UIViewRepresentable {
             isExhausted = false
             if let measurement = pendingPerformance {
                 pendingPerformance = nil
-                AppTelemetry.record(.scrambleDiagram(measurement.path), since: measurement.start)
+                AppTelemetry.record(.scrambleDiagram(measurement.path, source: source), since: measurement.start)
             }
             publish(.init(requestID: request.id, isDisplayed: true))
         }
@@ -2694,5 +2701,27 @@ extension View {
     func appBackground() -> some View {
         scrollContentBackground(.hidden)
             .background { AppBackground() }
+    }
+}
+
+extension TimerModel {
+    static func timerReadout(_ seconds: Double, fontSize: CGFloat, showsPlus: Bool) -> AttributedString {
+        timerReadout(parts: displayParts(seconds), fontSize: fontSize, showsPlus: showsPlus)
+    }
+
+    static func timerReadout(parts: [String], fontSize: CGFloat, showsPlus: Bool) -> AttributedString {
+        var parts = parts
+        if showsPlus {
+            parts[parts.count - 1] += "+"
+        }
+        var readout = AttributedString()
+        for (index, part) in parts.enumerated() {
+            let isMilliseconds = index == parts.count - 1
+            let size = isMilliseconds ? fontSize * 0.55 : fontSize
+            var run = AttributedString(part)
+            run.font = .system(size: size, weight: isMilliseconds ? .bold : .regular, design: .rounded).monospacedDigit()
+            readout.append(run)
+        }
+        return readout
     }
 }
