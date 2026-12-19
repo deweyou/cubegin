@@ -257,7 +257,7 @@ struct AppTabsView: View {
         case home, results, tools, settings
 
         @MainActor static var initial: Self {
-            SettingsView.opensAboutForQA || SettingsView.opensFeedbackForQA
+            SettingsView.opensAboutForQA || SettingsView.opensFeedbackForQA || SettingsView.opensConfirmationForQA
                 || CloudKitResultsTransport.showsSyncPreview ? .settings : .home
         }
 
@@ -335,9 +335,12 @@ struct AppTabsView: View {
             MultiBlindSheet(seconds: draft.seconds, attempted: draft.attempted, discard: model.discardDraft,
                             save: model.saveDraft, solved: draft.attempted)
         }
-        .disabled(model.pendingRelay != nil)
+        .disabled(model.pendingRelay != nil || model.unconfirmedSolve != nil)
+        .accessibilityHidden(model.unconfirmedSolve != nil)
         .overlay {
-            if let pending = model.pendingRelay {
+            if let solve = model.unconfirmedSolve {
+                SolveConfirmation(model: model, solve: solve, language: language)
+            } else if let pending = model.pendingRelay {
                 VStack(spacing: 12) {
                     Text(pending.resultText).font(.title.monospacedDigit())
                     if let message = model.relaySaveError {
@@ -3327,6 +3330,15 @@ private struct MatchSettingsView: View {
 }
 
 private struct SettingsView: View {
+    static var opensConfirmationForQA: Bool {
+#if DEBUG
+        Bundle.main.bundleIdentifier == "io.github.deweyou.cubegin.dev"
+            && ProcessInfo.processInfo.arguments.contains("-cubegin-show-confirmation")
+#else
+        false
+#endif
+    }
+
     static var opensFeedbackForQA: Bool {
 #if DEBUG
         Bundle.main.bundleIdentifier == "io.github.deweyou.cubegin.dev"
@@ -3361,8 +3373,8 @@ private struct SettingsView: View {
     let model: TimerModel
     let contentInsets: LandscapeContentInsets?
     let isSelected: Bool
-    private enum Page: Hashable { case voice, gestures, imports, clearResults, sync, feedback, privacy, changelog }
-    @State private var path: [Page] = opensFeedbackForQA ? [.feedback] : []
+    private enum Page: Hashable { case voice, gestures, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
+    @State private var path: [Page] = opensConfirmationForQA ? [.confirmation] : (opensFeedbackForQA ? [.feedback] : [])
     @State private var versionTapCount = 0
     @State private var startDelayBeforeEditing: Int?
     @State private var isCheckingForUpdate = false
@@ -3380,6 +3392,7 @@ private struct SettingsView: View {
     @AppStorage(TimerModel.startDelayKey) private var startDelayTenths = TimerModel.defaultStartDelayTenths
     @AppStorage(TimerModel.displayKey) private var timerDisplay = TimerDisplay.realtime
     @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
+    @AppStorage(TimerModel.confirmationKey) private var confirmSolve = false
     @AppStorage(TimerModel.hapticsKey) private var usesTimerHaptics = true
     @AppStorage(ResultExtremes.includeDNFPreferenceKey) private var includesDNFInWorst = ResultExtremes.defaultIncludesDNF
     @Environment(\.locale) private var locale
@@ -3534,6 +3547,14 @@ private struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.timer.entryMethod")
                     if entryMethod == .timer {
+                        cardRowButton {
+                            path.append(.confirmation)
+                        } label: {
+                            settingsLinkLabel(language.text("成绩确认方式", "Result confirmation"),
+                                              detail: language.confirmationTitle(ask: confirmSolve))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.timer.confirmation")
                         Picker(language.text("计时器的时间显示", "Timer display"), selection: trackedSetting(
                             SettingsSync.binding($timerDisplay, key: TimerModel.displayKey) { $0.rawValue }, as: FeatureSettingValue.display
                         )) {
@@ -3631,6 +3652,11 @@ private struct SettingsView: View {
                         as: FeatureSettingValue.announcementVoice
                     ))
                 case .gestures: TimerGestureSettingsView()
+                case .confirmation:
+                    SolveConfirmationSettingsView(confirmSolve: trackedSetting(
+                        SettingsSync.binding($confirmSolve, key: TimerModel.confirmationKey) { $0 },
+                        as: FeatureSettingValue.solveConfirmation
+                    ))
                 case .imports: ResultsImportView(model: model)
                 case .clearResults: ClearResultsView(model: model)
                 case .sync: SyncSettingsView(model: model)
@@ -4073,6 +4099,82 @@ private struct TimerVoiceSettingsView: View {
         .accessibilityValue(playing ? language.text("播放中", "Playing") : language.text("试听", "Preview"))
         .accessibilityHint(playing ? language.text("轻点两下停止试听", "Double-tap to stop playback") : "")
         .accessibilityIdentifier("settings.voice.\(clip)")
+    }
+}
+
+private extension AppLanguage {
+    func confirmationTitle(ask: Bool) -> String {
+        ask ? text("弹窗确认", "Ask to save") : text("自动保存", "Auto-save")
+    }
+}
+
+private struct SolveConfirmationSettingsView: View {
+    @Binding var confirmSolve: Bool
+    @Environment(\.locale) private var locale
+    private var language: AppLanguage { locale.appLanguage }
+
+    var body: some View {
+        ScrollView {
+            HStack(alignment: .top, spacing: 12) {
+                option(ask: false)
+                option(ask: true)
+            }
+            .frame(maxWidth: 820)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
+        }
+        .appBackground()
+        .navigationTitle(language.text("成绩确认方式", "Result confirmation"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+
+    private func option(ask: Bool) -> some View {
+        let selected = confirmSolve == ask
+        let shape = RoundedRectangle(cornerRadius: 20)
+        return Button {
+            confirmSolve = ask
+        } label: {
+            VStack(spacing: 12) {
+                Color.clear
+                    .aspectRatio(402.0 / 360, contentMode: .fit)
+                    .overlay {
+                        // The 402 pt capture centers the dialog 15 pt below the screen midpoint.
+                        Image(ask ? "SolveConfirmation-\(language.rawValue)" : "SolveAutoSave")
+                            .resizable()
+                            .scaledToFill()
+                            .visualEffect { content, proxy in
+                                content.offset(y: -proxy.size.width * 15 / 402)
+                            }
+                            .scaleEffect(ask ? 1 : 1.23)
+                            .accessibilityHidden(true)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                HStack(spacing: 6) {
+                    Text(language.confirmationTitle(ask: ask))
+                        .font(.subheadline.weight(.semibold))
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 6)
+            }
+            .padding(8)
+            .padding(.bottom, 6)
+            .background { cardSurface(shape) }
+            .overlay { shape.strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2) }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(ask ? "confirmation.ask" : "confirmation.auto")
     }
 }
 
@@ -4522,5 +4624,60 @@ private struct SolveRangeSelection: UIViewRepresentable {
             press = nil
             collection = nil
         }
+    }
+}
+
+private struct SolveConfirmation: View {
+    let model: TimerModel
+    let solve: Solve
+    let language: AppLanguage
+    @State private var showsDeleteAlert = false
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.24), ignoresSafeAreaEdges: .all)
+        .alert(language.text("确定删除这条成绩吗？", "Delete this solve?"), isPresented: $showsDeleteAlert) {
+            Button(language.text("取消", "Cancel"), role: .cancel) {}
+            Button(language.text("删除", "Delete"), role: .destructive) { model.discardUnconfirmedSolve() }
+        }
+    }
+
+    private var card: some View {
+        VStack(spacing: 12) {
+            Text(language.text("本次成绩", "Result"))
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            Text(solve.penalty == .dnf ? "DNF (\(TimerModel.format(solve.seconds)))" : solve.resultText)
+                .font(.system(size: 48, weight: .medium, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .padding(.bottom, 6)
+            HStack(spacing: 12) {
+                Button { model.confirmSolve(penalty: .plusTwo) } label: {
+                    Text("+2").frame(maxWidth: .infinity)
+                }
+                Button { model.confirmSolve(penalty: .dnf) } label: {
+                    Text("DNF").frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.bordered)
+            Button { model.confirmSolve(penalty: solve.penalty) } label: {
+                Text(language.text("确定", "Confirm")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            Button(language.text("删除", "Delete"), role: .destructive) { showsDeleteAlert = true }
+                .frame(minHeight: 44)
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 22)
+        .padding(.top, 24)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 340)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30))
     }
 }

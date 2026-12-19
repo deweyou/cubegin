@@ -17,6 +17,7 @@ struct ContentView: View {
     @AppStorage(TimerModel.startDelayKey) private var startDelayTenths = TimerModel.defaultStartDelayTenths
     @AppStorage(TimerModel.displayKey) private var displayDuringSolve = TimerDisplay.realtime
     @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
+    @AppStorage(TimerModel.confirmationKey) private var confirmSolve = false
     @AppStorage(TimerModel.hapticsKey) private var usesTimerHaptics = true
     @FocusState private var hasTimerKeyboardFocus: Bool
     @State private var idlePageFrame: CGRect?
@@ -53,7 +54,7 @@ struct ContentView: View {
         return !model.busy && diagramResult?.requestID == id
     }
     private var isPreparingScramble: Bool {
-        model.draft == nil && (model.busy || (model.scramble != nil && !isScrambleReady))
+        model.draft == nil && model.unconfirmedSolve == nil && (model.busy || (model.scramble != nil && !isScrambleReady))
     }
     @State private var confettiBurst: (record: SolveCelebration, effect: TimerConfetti)?
     @State private var showsCelebrationToast = false
@@ -84,7 +85,7 @@ struct ContentView: View {
     private var canUseTimerInput: Bool { isTimerActive && !hasTimerOverlay }
     private var hasTimerOverlay: Bool {
         showsProjectList || showsRelayScrambles || assistScramble != nil || solveToDelete != nil
-            || manualContext != nil || solveToShare != nil
+            || manualContext != nil || solveToShare != nil || model.unconfirmedSolve != nil
     }
     private var canUseTimerTouch: Bool {
         canUseTimerInput && (timerTouchResumesAt.map { ContinuousClock.now >= $0 } ?? true)
@@ -109,7 +110,11 @@ struct ContentView: View {
         return ScoreCelebration(record: record, motion: motion)
     }
 
-    var body: some View {
+    private var stopFeedbackID: Solve.ID? {
+        model.unconfirmedSolve?.id ?? model.pendingRelay?.id ?? model.lastSolveID
+    }
+
+    private var timerNavigation: some View {
         Group {
             if UIDevice.current.userInterfaceIdiom == .pad {
                 NavigationStack {
@@ -145,11 +150,15 @@ struct ContentView: View {
             }
         }
         .appBackground()
+    }
+
+    private var interactiveTimer: some View {
+        timerNavigation
         .sensoryFeedback(.impact(weight: .heavy), trigger: model.hasSettledPress) { _, isShowing in
             isShowing && entryMethod == .timer && usesTimerHaptics && isTimerActive && !model.isTouchReady
                 && !model.usesInspection && model.inspectionStarted == nil
         }
-        .sensoryFeedback(.impact(weight: .heavy), trigger: model.lastSolveID) { _, solveID in
+        .sensoryFeedback(.impact(weight: .heavy), trigger: stopFeedbackID) { _, solveID in
             solveID != nil && entryMethod == .timer && usesTimerHaptics && isTimerActive
         }
         .focusable(isTimerActive && assistScramble == nil && manualContext == nil && solveToShare == nil)
@@ -210,6 +219,10 @@ struct ContentView: View {
         .onChange(of: shareableTimedSolve?.id) { _, solveID in
             if screenshotSolveID != solveID { screenshotSolveID = nil }
         }
+    }
+
+    var body: some View {
+        interactiveTimer
         .sheet(isPresented: $showsRelayScrambles, onDismiss: resumeTimerInput) {
             if let batch = model.relayScrambles {
                 let attempts = model.isMultiBlind ? Binding(
@@ -294,6 +307,7 @@ struct ContentView: View {
         }
 #endif
     }
+
     private func assistPresentation(for placement: AssistScramble.Placement) -> Binding<AssistScramble?> {
         Binding(
             get: { assistScramble?.placement == placement ? assistScramble : nil },
@@ -946,7 +960,7 @@ struct ContentView: View {
         TimerTouchSurface(
             isEnabled: canUseTimerInput,
             scrambleFrame: showsTimingLayout || !allowsScrambleSwipes ? .null : scrambleFrame,
-            solveControlsFrame: !showsTimingLayout && model.lastSolve != nil ? postSolveControlsFrame : .null,
+            solveControlsFrame: showsSolveControls ? postSolveControlsFrame : .null,
             canHoldOverControls: { canUseTimerTouch && isScrambleReady && entryMethod == .timer },
             onDown: { feedback, minimumHold in
                 guard canUseTimerTouch, isTiming || isScrambleReady else { return }
@@ -1192,7 +1206,7 @@ struct ContentView: View {
         if let draft = model.draft {
             return TimerModel.timerReadout(draft.seconds, fontSize: fontSize, showsPlus: false)
         }
-        return finishedTimerReadout(model.lastSolve, fontSize: fontSize,
+        return finishedTimerReadout(model.unconfirmedSolve ?? model.lastSolve, fontSize: fontSize,
                                     showsPlus: UIDevice.current.userInterfaceIdiom == .pad)
     }
 
@@ -1219,9 +1233,13 @@ struct ContentView: View {
             - capCenterOffset(size: fontSize * scale, weight: weight)
     }
 
+    private var showsSolveControls: Bool {
+        !showsTimingLayout && model.lastSolve != nil && (!confirmSolve || entryMethod == .manual)
+    }
+
     private var postSolveControls: some View {
         Group {
-            if !showsTimingLayout, let solve = model.lastSolve {
+            if showsSolveControls, let solve = model.lastSolve {
                 let celebration = model.lastSolveCelebration
                 let offsetStep: CGFloat = layoutDirection == .leftToRight ? 3 : -3
                 let leadingOffset = offsetStep * (celebration == nil ? 1 : 1.5)
