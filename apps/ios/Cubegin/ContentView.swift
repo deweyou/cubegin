@@ -110,7 +110,11 @@ struct ContentView: View {
         return ScoreCelebration(record: record, motion: motion)
     }
 
-    var body: some View {
+    private var stopFeedbackID: Solve.ID? {
+        model.unconfirmedSolve?.id ?? model.pendingRelay?.id ?? model.lastSolveID
+    }
+
+    private var timerNavigation: some View {
         Group {
             if UIDevice.current.userInterfaceIdiom == .pad {
                 NavigationStack {
@@ -146,11 +150,15 @@ struct ContentView: View {
             }
         }
         .appBackground()
+    }
+
+    private var interactiveTimer: some View {
+        timerNavigation
         .sensoryFeedback(.impact(weight: .heavy), trigger: model.hasSettledPress) { _, isShowing in
             isShowing && entryMethod == .timer && usesTimerHaptics && isTimerActive && !model.isTouchReady
                 && !model.usesInspection && model.inspectionStarted == nil
         }
-        .sensoryFeedback(.impact(weight: .heavy), trigger: model.unconfirmedSolve?.id ?? model.pendingRelay?.id ?? model.lastSolveID) { _, solveID in
+        .sensoryFeedback(.impact(weight: .heavy), trigger: stopFeedbackID) { _, solveID in
             solveID != nil && entryMethod == .timer && usesTimerHaptics && isTimerActive
         }
         .focusable(isTimerActive && assistScramble == nil && manualContext == nil && solveToShare == nil)
@@ -211,6 +219,10 @@ struct ContentView: View {
         .onChange(of: shareableTimedSolve?.id) { _, solveID in
             if screenshotSolveID != solveID { screenshotSolveID = nil }
         }
+    }
+
+    var body: some View {
+        interactiveTimer
         .sheet(isPresented: $showsRelayScrambles, onDismiss: resumeTimerInput) {
             if let batch = model.relayScrambles {
                 let attempts = model.isMultiBlind ? Binding(
@@ -295,6 +307,7 @@ struct ContentView: View {
         }
 #endif
     }
+
     private func assistPresentation(for placement: AssistScramble.Placement) -> Binding<AssistScramble?> {
         Binding(
             get: { assistScramble?.placement == placement ? assistScramble : nil },
