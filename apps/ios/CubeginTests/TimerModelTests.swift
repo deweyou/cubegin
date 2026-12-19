@@ -1579,6 +1579,112 @@ struct TimerModelTests {
         #expect(SolveCelebration(solve: best, history: [solve("5/5", 20)])?.crownKind == .single)
     }
 
+    @Test func confirmationChangeUsesSettingsEvent() {
+        let event = ProductEvent.featureUsed(.settingChanged(from: .solveConfirmation(false), to: .solveConfirmation(true)))
+        #expect(event.name == "feature_used")
+        #expect(event.fields == ["feature": "settings", "action": "change", "setting": "solve_confirmation",
+                                 "previous_value": "auto_save", "setting_value": "prompt"])
+    }
+
+    @Test func confirmationDefersSavingAndCelebrationUntilDecision() async throws {
+        try await withFixture { fixture in
+            fixture.defaults.set(true, forKey: TimerModel.confirmationKey)
+            fixture.defaults.set(false, forKey: TimerModel.inspectionKey)
+            var clock = ContinuousClock.now
+            var events: [ProductEvent] = []
+            let model = fixture.model(now: { clock }, recordProductEvent: { events.append($0) })
+            model.refresh()
+            try await waitForGeneration(model)
+            let scramble = model.scramble?.algorithm
+            model.activateAccessibleTimer()
+            clock = clock.advanced(by: .seconds(10))
+            model.activateAccessibleTimer()
+            let pending = try #require(model.unconfirmedSolve)
+            #expect(events.isEmpty)
+            #expect(pending.scramble == scramble)
+            #expect(model.solves.isEmpty)
+            #expect(fixture.model().solves.isEmpty)
+            #expect(model.takeAutomaticCelebration() == nil)
+            model.activateAccessibleTimer()
+            #expect(model.started == nil)
+            model.confirmSolve(penalty: .plusTwo)
+            model.confirmSolve(penalty: .dnf)
+            #expect(events == [.solveSaved(project: model.event, entryMethod: .timer)])
+            #expect(model.unconfirmedSolve == nil)
+            #expect(model.lastSolve?.resultSeconds == 12)
+            #expect(model.takeAutomaticCelebration()?.solveID == pending.id)
+            #expect(fixture.model().solves.map(\.id) == [pending.id])
+            try await waitForGeneration(model)
+            model.activateAccessibleTimer()
+            model.activateAccessibleTimer()
+            model.discardUnconfirmedSolve()
+            try await waitForGeneration(model)
+            #expect(events == [.solveSaved(project: model.event, entryMethod: .timer)])
+            #expect(model.solves.count == 1)
+            #expect(model.takeAutomaticCelebration() == nil)
+        }
+    }
+
+    @Test func confirmationPreservesInspectionPenalty() async throws {
+        try await withFixture { fixture in
+            fixture.defaults.set(true, forKey: TimerModel.confirmationKey)
+            fixture.defaults.set(true, forKey: TimerModel.inspectionKey)
+            var clock = ContinuousClock.now
+            let model = fixture.model(now: { clock })
+            model.refresh()
+            try await waitForGeneration(model)
+            model.activateAccessibleTimer()
+            clock = clock.advanced(by: .seconds(17))
+            model.activateAccessibleTimer()
+            clock = clock.advanced(by: .seconds(8))
+            model.activateAccessibleTimer()
+            let pending = try #require(model.unconfirmedSolve)
+            #expect(pending.penalty == .dnf)
+            model.confirmSolve(penalty: pending.penalty)
+            #expect(model.lastSolve?.penalty == .dnf)
+            #expect(model.takeAutomaticCelebration() == nil)
+        }
+    }
+
+    @Test func confirmationKeepsPendingSolveAfterWriteFailure() async throws {
+        try await withFixture { fixture in
+            fixture.defaults.set(true, forKey: TimerModel.confirmationKey)
+            var events: [ProductEvent] = []
+            let model = fixture.model(recordProductEvent: { events.append($0) })
+            model.refresh()
+            try await waitForGeneration(model)
+            model.activateAccessibleTimer()
+            model.activateAccessibleTimer()
+            let pending = try #require(model.unconfirmedSolve)
+            try FileManager.default.removeItem(at: fixture.directory)
+            model.confirmSolve(penalty: nil)
+            #expect(events.isEmpty)
+            #expect(model.error != nil)
+            #expect(model.unconfirmedSolve == pending)
+            #expect(model.solves.isEmpty)
+        }
+    }
+
+    @Test func relayConfirmationPreservesBatchAndTime() async throws {
+        try await withFixture { fixture in
+            fixture.defaults.set(true, forKey: TimerModel.confirmationKey)
+            let model = fixture.model()
+            model.selectRelay(.repeated("333", 3))
+            let batch = try #require(model.relayScrambles)
+            model.activateAccessibleTimer()
+            model.activateAccessibleTimer()
+            let pending = try #require(model.unconfirmedSolve)
+            #expect(model.solves.isEmpty)
+            model.confirmSolve(penalty: .plusTwo)
+            try await waitUntil { model.lastSolve != nil }
+            let saved = try #require(model.lastSolve)
+            #expect(saved.id == pending.id)
+            #expect(saved.date == pending.date)
+            #expect(saved.penalty == .plusTwo)
+            #expect(RelayScrambles(solve: saved)?.algorithms == batch.algorithms)
+        }
+    }
+
     @Test func relayTimesWithoutOpeningAndPersistsAllScrambles() async throws {
         try await withFixture { fixture in
             var clock = ContinuousClock.now

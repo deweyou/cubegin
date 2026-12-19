@@ -216,6 +216,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     static let keepTimerScreenOnKey = "timer.keepScreenOn"
     static let displayKey = "timer.display"
     static let entryMethodKey = "timer.entryMethod"
+    static let confirmationKey = "timer.confirmSolve"
     static let hapticsKey = "timer.haptics"
     static let inspectionKey = "timer.wcaInspection"
     static let trainingInspectionKey = "timer.trainingInspection"
@@ -439,9 +440,11 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
 
     private var nextRelay: RelayScrambles?
     private let generateRelayAlgorithm: @Sendable (String) async throws -> String
+    private(set) var unconfirmedSolve: Solve?
     private(set) var pendingRelay: Solve?
     private var pendingEntryMethod: SolveEntryMethod = .timer
     private(set) var relaySaveError: String?
+    private var hasPendingResult: Bool { draft != nil || unconfirmedSolve != nil || pendingRelay != nil }
     private var canStart: Bool { !busy && (scramble != nil || relayScrambles != nil) }
 
     private func makeRelayBatch(_ project: RelayProject) -> RelayScrambles {
@@ -453,7 +456,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     var event: String { selectedRelay?.eventID ?? (mode == .standard ? standardEvent : trainingEvent) }
 
     func selectRelay(_ project: RelayProject?) {
-        guard draft == nil, pendingRelay == nil, started == nil, project != selectedRelay else { return }
+        guard !hasPendingResult, started == nil, project != selectedRelay else { return }
         selectedRelay = project
         if project != nil { refresh() }
     }
@@ -461,7 +464,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     var eventSelection: String {
         get { event }
         set {
-            guard draft == nil, pendingRelay == nil else { return }
+            guard !hasPendingResult else { return }
             selectedRelay = nil
             if mode == .standard { standardEvent = newValue } else { trainingEvent = newValue }
         }
@@ -549,6 +552,11 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             return
         }
         let history = groupSolves.filter { $0.id != solve.id }.sorted(by: Solve.newestFirst)
+        // A DNF can still complete a record average. Keep the confirmation flow quiet in that case.
+        if solve.penalty == .dnf, defaults.bool(forKey: Self.confirmationKey) {
+            lastSolveCelebration = nil
+            return
+        }
         lastSolveCelebration = SolveCelebration(solve: solve, history: history)
     }
     private var storageReadFailed = false
@@ -724,7 +732,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             }
             remoteRecordCount = prepared.recordCount
             cloudSyncStatus = .syncing
-            guard started == nil, inspectionStarted == nil, heldInput == nil else {
+            guard started == nil, inspectionStarted == nil, heldInput == nil, unconfirmedSolve == nil else {
                 deferredCloudApply = true
                 cloudSyncStatus = .idle
                 return
@@ -733,7 +741,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             try Task.checkCancellation()
             guard cloudSyncEnabled else { return }
             if applied.hasRepairsToUpload { needsCloudSync = true }
-            guard started == nil, inspectionStarted == nil, heldInput == nil else {
+            guard started == nil, inspectionStarted == nil, heldInput == nil, unconfirmedSolve == nil else {
                 deferredCloudApply = true
                 cloudSyncStatus = .idle
                 return
@@ -920,7 +928,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     func selectGroup(_ id: String) {
-        guard draft == nil, pendingRelay == nil, started == nil, eventGroups.contains(where: { $0.id == id }) else { return }
+        guard !hasPendingResult, started == nil, eventGroups.contains(where: { $0.id == id }) else { return }
         cancelPress()
         selectedGroupID = id
         if let selectedRelay { defaults.set(id, forKey: "relay.lastGroup." + selectedRelay.key) }
@@ -1041,7 +1049,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     func refresh(_ trigger: ScrambleRefreshTrigger = .projectChange) {
-        guard started == nil, draft == nil, pendingRelay == nil else { return }
+        guard started == nil, !hasPendingResult else { return }
         if deferredCloudApply { requestCloudSync() }
         let start = AppTelemetry.performanceStart()
         let event = self.event
@@ -1257,14 +1265,38 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             draft = MultiBlindDraft(seconds: Double(milliseconds) / 1000, attempted: attempts, method: .timer)
             return
         }
+        let solve = Solve(seconds: seconds, event: event, scramble: relayScrambles == nil ? scramble?.algorithm ?? "" : "",
+                          penalty: inspectionPenalty, groupID: currentGroup?.id)
+        if defaults.bool(forKey: Self.confirmationKey) {
+            busy = true
+            unconfirmedSolve = solve
+        } else {
+            saveTimedSolve(solve)
+        }
+    }
+
+    func confirmSolve(penalty: SolvePenalty?) {
+        guard var solve = unconfirmedSolve else { return }
+        solve.penalty = penalty
+        saveTimedSolve(solve)
+    }
+
+    func discardUnconfirmedSolve() {
+        guard unconfirmedSolve != nil else { return }
+        unconfirmedSolve = nil
+        refresh(.afterSolve)
+    }
+
+    private func saveTimedSolve(_ solve: Solve) {
         if relayScrambles != nil {
-            queueRelay(seconds: seconds, penalty: inspectionPenalty, method: .timer)
+            unconfirmedSolve = nil
+            queueRelay(solve, method: .timer)
             return
         }
         withLatestResults {
-            let solve = Solve(seconds: seconds, event: event, scramble: scramble?.algorithm ?? "",
-                              penalty: inspectionPenalty, groupID: currentGroup?.id)
             let saved = save([solve] + solves, operation: .saveSolve)
+            guard saved || unconfirmedSolve == nil else { return }
+            unconfirmedSolve = nil
             if saved { lastSavedTimedSolveID = solve.id }
             finishSolve(solve, saved: saved, entryMethod: .timer)
         }
@@ -1315,7 +1347,11 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     }
 
     private func queueRelay(seconds: Double, penalty: SolvePenalty?, method: SolveEntryMethod, header: String = "") {
-        pendingRelay = Solve(seconds: seconds, event: event, scramble: header, penalty: penalty, groupID: currentGroup?.id)
+        queueRelay(Solve(seconds: seconds, event: event, scramble: header, penalty: penalty, groupID: currentGroup?.id), method: method)
+    }
+
+    private func queueRelay(_ solve: Solve, method: SolveEntryMethod) {
+        pendingRelay = solve
         pendingEntryMethod = method
         busy = true
         retryRelaySave()

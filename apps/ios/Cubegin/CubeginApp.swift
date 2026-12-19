@@ -324,7 +324,7 @@ enum SettingsSync {
         TimerModel.keepTimerScreenOnKey, TimerModel.inspectionKey, TimerModel.trainingInspectionKey,
         TimerModel.inspectionVoiceKey, MultiBlind.voiceKey,
         InspectionVoice.voiceKey, InspectionVoice.inspectionEnabledKey, InspectionVoice.multiBlindEnabledKey,
-        TimerModel.hapticsKey, TimerModel.displayKey, TimerModel.entryMethodKey,
+        TimerModel.confirmationKey, TimerModel.hapticsKey, TimerModel.displayKey, TimerModel.entryMethodKey,
         ResultExtremes.includeDNFPreferenceKey
     ] + TimerSwipeDirection.allCases.map(\.preferenceKey)
 

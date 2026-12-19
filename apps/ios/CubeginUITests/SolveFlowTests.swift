@@ -124,7 +124,7 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_MULTI_SECONDS"] = "2731"
         app.launchArguments = ["-app.language", "zh-Hans", "-scramble.standard", "333mbf", "-scramble.mode", "standard",
-                               "-timer.entryMethod", "timer", "-timer.multiBlindCount", "9", "-timer.multiBlindVoiceEnabled", "NO",
+                               "-timer.entryMethod", "timer", "-timer.confirmSolve", "YES", "-timer.multiBlindCount", "9", "-timer.multiBlindVoiceEnabled", "NO",
                                "-timer.wcaInspection", "YES", "-timer.startDelayTenths", "2"]
         app.launch()
         let button = app.buttons["timer.relay-scrambles"]
@@ -158,6 +158,9 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertEqual(summary["timer-summary.count"].firstMatch.value as? String, "1 / 1")
         XCTAssertEqual(summary["timer-summary.score"].firstMatch.value as? String, "6")
         XCTAssertEqual(summary["timer-summary.best"].firstMatch.label, "最佳成绩")
+        XCTAssertFalse(app.buttons["删除这条成绩"].exists)
+        XCTAssertFalse(app.buttons["timer.celebration-replay"].exists)
+        XCTAssertFalse(app.buttons["确定"].exists)
         captureScreen("MB saved")
         app.buttons["成绩"].firstMatch.tap()
         let solve = app.buttons["solve-row-1"]
@@ -4490,6 +4493,94 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(summary.exists)
         summary.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.55)
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+    }
+
+    @MainActor
+    func testSolveConfirmationSetting() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-timer.entryMethod", "timer"]
+        app.launch()
+        let settings = app.buttons.matching(identifier: "设置").firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let link = app.buttons["settings.timer.confirmation"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        let auto = app.buttons["confirmation.auto"]
+        let ask = app.buttons["confirmation.ask"]
+        XCTAssertTrue(auto.waitForExistence(timeout: 5))
+        XCTAssertTrue(ask.exists)
+        XCTAssertEqual(auto.frame.minY, ask.frame.minY, accuracy: 1)
+        XCTAssertEqual(auto.frame.width, ask.frame.width, accuracy: 1)
+        XCTAssertLessThan(auto.frame.maxX, ask.frame.minX)
+        let original = auto.isSelected ? auto : ask
+        XCTAssertNotEqual(auto.isSelected, ask.isSelected)
+        auto.tap()
+        XCTAssertTrue(auto.isSelected)
+        XCTAssertFalse(ask.isSelected)
+        captureScreen("Auto save selected")
+        XCTAssertTrue(ask.isHittable)
+        ask.tap()
+        XCTAssertTrue(ask.isSelected)
+        XCTAssertFalse(auto.isSelected)
+        ask.tap()
+        XCTAssertTrue(ask.isSelected)
+        captureScreen("Ask after solve selected")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(link.label.contains("弹窗确认") || link.value as? String == "弹窗确认", link.debugDescription)
+        link.tap()
+        XCTAssertTrue(ask.isSelected)
+        original.tap()
+        XCTAssertTrue(original.isSelected)
+    }
+
+    @MainActor
+    func testConfirmSolveBeforeSaving() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO",
+                               "-timer.confirmSolve", "YES"]
+        app.launch()
+        let hints = app.buttons["timer.formula-hints"]
+        let readout = app.descendants(matching: .any)["timer.readout"]
+        func finishSolve() {
+            XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            let touch = timerTouchTarget(readout)
+            touch.press(forDuration: 0.55)
+            touch.tap()
+            XCTAssertTrue(app.buttons["确定"].waitForExistence(timeout: 5))
+        }
+        finishSolve()
+        captureScreen("Solve confirmation")
+        app.buttons["删除"].tap()
+        let alert = app.alerts["确定删除这条成绩吗？"]
+        alert.buttons["取消"].tap()
+        app.buttons["+2"].tap()
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertFalse(app.buttons["删除这条成绩"].exists)
+        XCTAssertFalse(app.buttons["timer.celebration-replay"].exists)
+        let summary = app.descendants(matching: .any)["timer-summary.count"]
+        XCTAssertEqual(summary.value as? String, "1 / 1")
+        finishSolve()
+        app.buttons["删除"].tap()
+        alert.buttons["删除"].tap()
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertEqual(summary.value as? String, "1 / 1")
+        finishSolve()
+        app.buttons["DNF"].tap()
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertEqual(summary.value as? String, "1 / 2")
+        finishSolve()
+        app.buttons["确定"].tap()
+        XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertEqual(summary.value as? String, "2 / 3")
     }
 
     @MainActor
