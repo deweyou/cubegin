@@ -36,10 +36,11 @@ struct SyncRecord: Codable, Equatable, Sendable {
     // An undo closes the current generation. Only an explicit reimport starts the next one.
     // A tombstone without a generation is a permanent deletion, including legacy records.
     var importGeneration: Int?
+    var match: MatchRecord?
 
-    var isPermanentSolveDeletion: Bool { solve == nil && metadata == nil && importGeneration == nil }
+    var isPermanentSolveDeletion: Bool { solve == nil && metadata == nil && importGeneration == nil && match == nil }
 
-    private var isDeletion: Bool { metadata?.isGroupDeletion ?? (solve == nil) }
+    private var isDeletion: Bool { metadata?.isGroupDeletion ?? (solve == nil && match == nil) }
 
     fileprivate var isSupportedByCloudSync: Bool {
         if case .preference(let key, _) = metadata {
@@ -136,6 +137,10 @@ extension CloudKitResultsTransport {
 
     static var isAvailable: Bool {
         showsSyncPreview || environment != nil
+    }
+
+    static func configuredMatches() -> (any ResultsCloudTransport)? {
+        environment.map { CloudKitResultsTransport(environment: $0, matchesOnly: true) }
     }
 
     static func configured() -> (any ResultsCloudTransport)? {
@@ -525,7 +530,7 @@ actor CloudKitResultsTransport: ResultsCloudTransport {
 
     private let recordType: String
     private let zoneID: CKRecordZone.ID
-    private let metadataZoneID: CKRecordZone.ID
+    private let metadataZoneID: CKRecordZone.ID?
     private var expectedAccount: String?
     private var preparedAccount: String?
     private var zoneSnapshots: [CKRecordZone.ID: ZoneSnapshot] = [:]
@@ -537,11 +542,11 @@ actor CloudKitResultsTransport: ResultsCloudTransport {
     private let container: CKContainer
     private var database: CKDatabase { container.privateCloudDatabase }
 
-    init(environment: Environment) {
+    init(environment: Environment, matchesOnly: Bool = false) {
         container = CKContainer(identifier: environment.containerID)
         recordType = environment.recordType
-        zoneID = CKRecordZone.ID(zoneName: environment.zoneName)
-        metadataZoneID = CKRecordZone.ID(zoneName: environment.zoneName + "Metadata")
+        zoneID = CKRecordZone.ID(zoneName: environment.zoneName + (matchesOnly ? "Matches" : ""))
+        metadataZoneID = matchesOnly ? nil : CKRecordZone.ID(zoneName: environment.zoneName + "Metadata")
     }
 
     func accountID() async throws -> String {
@@ -564,8 +569,10 @@ actor CloudKitResultsTransport: ResultsCloudTransport {
         try await verifyAccount()
         guard preparedAccount != account else { return }
         _ = try await database.save(CKRecordZone(zoneID: zoneID))
-        try await verifyAccount()
-        _ = try await database.save(CKRecordZone(zoneID: metadataZoneID))
+        if let metadataZoneID {
+            try await verifyAccount()
+            _ = try await database.save(CKRecordZone(zoneID: metadataZoneID))
+        }
         preparedAccount = account
     }
 
@@ -578,6 +585,7 @@ actor CloudKitResultsTransport: ResultsCloudTransport {
 
     func fetch() async throws -> [SyncRecord] {
         let solves = try await fetch(in: zoneID)
+        guard let metadataZoneID else { return solves }
         let metadata = try await fetch(in: metadataZoneID)
         return solves + metadata
     }
@@ -631,7 +639,7 @@ actor CloudKitResultsTransport: ResultsCloudTransport {
             decode: { try self.decode($0) }
         )
         let candidates = Dictionary(uniqueKeysWithValues: records.map { record in
-            let zone = record.metadata == nil ? zoneID : metadataZoneID
+            let zone = record.metadata == nil ? zoneID : (metadataZoneID ?? zoneID)
             return (CKRecord.ID(recordName: record.id.uuidString, zoneID: zone), record)
         })
         return try await writer.merge(candidates)
@@ -642,7 +650,12 @@ actor CloudKitResultsTransport: ResultsCloudTransport {
             throw SyncBatchFailure.invalidRecord
         }
         let value = try JSONDecoder().decode(SyncRecord.self, from: data)
-        guard value.id.uuidString == record.recordID.recordName,
+        guard value.id.uuidString == record.recordID.recordName else { throw SyncBatchFailure.invalidRecord }
+        if metadataZoneID == nil {
+            guard value.isMatchEntry else { throw SyncBatchFailure.invalidRecord }
+            return value
+        }
+        guard value.match == nil,
               value.solve.map({ $0.id == value.id }) ?? true,
               (record.recordID.zoneID == metadataZoneID) == (value.metadata != nil),
               value.metadata.map({ $0.id == value.id && value.solve == nil }) ?? true

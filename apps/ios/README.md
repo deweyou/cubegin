@@ -7,7 +7,7 @@ Cubegin is a native SwiftUI speedcubing timer for iOS and iPadOS 26 or later. It
 ## Features
 
 - **Timing and training** — Time solves with touch or a hardware keyboard. Choose from 16 standard events and 94 training types, and see each scramble with its diagram.
-- Open **Tools → Multiplayer** to race with two to four players on one device. Each player times the same scramble independently. Rank by average time or rounds won, share the report, and revisit matches in a separate local history.
+- Open **Tools → Multiplayer** to race with two to four players on one device. Each player times the same scramble independently. Rank by average time or rounds won, share the report, and swipe left on a match in Match History to delete it. With iCloud sync on, existing matches, new matches, and deletions sync across your devices. Temporary nicknames are never saved.
 - **Timer display and manual entry** — In **Settings → Timer**, choose real time, whole seconds, or observation only. Finished results still show milliseconds. Choose manual entry to tap the timer page and enter a result, with optional +2 or DNF.
 - **Result confirmation** — In **Settings → Timer → Result confirmation**, tap a preview to choose Auto-save (default) or Ask to save. Tap Confirm, +2, or DNF to save and close the dialog. Tap Delete to discard the unsaved result immediately. After an upgrade, a red dot appears on Settings and Result confirmation when the option first becomes available. It disappears when you open the option or after 72 hours.
 - **Swipe shortcuts** — While the timer is idle, swipe left to generate a new scramble or swipe right to confirm deletion of the latest result in the current group. In **Settings → Timer → Gestures**, you can reassign either direction to another action, manual entry, or None.
@@ -29,7 +29,7 @@ Optional WCA inspection includes 8- and 12-second voice calls and automatic insp
 
 On a partially folded iPhone Duo in portrait, the scramble, summary and diagram are above the fold. The timer and its controls are below.
 
-Use Settings → General → Sync to sync results, groups, and supported settings across devices signed into the same iCloud account. Supported settings include result confirmation and formula hint preferences. Each device remembers its own selected puzzle event. The Sync screen shows upload progress for pending changes and the last successful sync time.
+Use Settings → General → Sync to sync results, groups, match history, and supported settings across devices signed into the same iCloud account. Supported settings include result confirmation and formula hint preferences. Each device remembers its own selected puzzle event. The Sync screen shows upload progress for pending changes and the last successful sync time.
 
 To copy the device ID and the shared user ID when available, tap **Version** five times under **Settings → About**. Choose whether to share diagnostics and usage data on first launch. Change your choice or open the [privacy policy](../../docs/privacy-policy.md#cubegin-privacy-policy) under **Settings → About → Privacy**.
 
