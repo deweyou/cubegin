@@ -130,6 +130,10 @@
       "archiveSha256": "99dce007ee469c6062a5abb9ef233923674e1d37b8dde5f2a7b440d0b200d2f3",
       "ipa": "local:CubeginReleaseArchives/ios/1.1.0/18/Cubegin-ios-1.1.0-build-18.ipa",
       "ipaSha256": "a6ca1c4a49d4762661eb2d47b6d07f9cef8a20b6a254cb300df5ca835132ee28"
+    },
+    "19": {
+      "version": "1.2.0",
+      "commit": "402b1ab7f6aade1bef1c883d78d898e809d448f3"
     }
   }
 }
