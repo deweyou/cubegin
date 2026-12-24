@@ -1177,7 +1177,8 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
         app.launchEnvironment["CUBEGIN_UI_TEST_SHOW_TAB_LOADING"] = "1"
         app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
-                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2"]
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2",
+                               "-timer.confirmSolve", "NO"]
         app.launch()
 
         let elements = app.descendants(matching: .any)
@@ -4915,6 +4916,36 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(summary.exists)
         summary.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.55)
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+    }
+
+    @MainActor
+    func testConfirmationNoticeClearsOnlyAfterOpeningDetail() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_PREVIOUS_VERSION"] = "1.0.0"
+        app.launchEnvironment["CUBEGIN_UI_TEST_VERSION"] = "1.3.0"
+        app.launchArguments = ["-app.language", "zh-Hans", "-timer.entryMethod", "timer"]
+        let settings = app.buttons.matching(identifier: "设置").firstMatch
+        let link = app.buttons["settings.timer.confirmation"]
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        XCTAssertEqual(link.value as? String, "新功能")
+        captureScreen("Confirmation notice")
+        link.tap()
+        XCTAssertTrue(app.buttons["confirmation.auto"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(link.value as? String, "新功能")
+        captureScreen("Confirmation read")
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(link.value as? String, "新功能")
     }
 
     @MainActor

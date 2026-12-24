@@ -102,6 +102,7 @@ final class CubeginAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        FeatureNotices.shared.prepare()
         AppTelemetry.startFromPreferences()
         return true
     }
@@ -336,7 +337,7 @@ enum SettingsSync {
 #endif
     }
 
-    private static var isEnabled: Bool {
+    static var isEnabled: Bool {
         isAvailable && ICloudSyncPreference.isEnabled(in: .standard)
     }
 
@@ -354,6 +355,7 @@ enum SettingsSync {
     static func refresh() {
         guard isEnabled, NSUbiquitousKeyValueStore.default.synchronize() else { return }
         apply(keys)
+        FeatureNotices.shared.refresh()
     }
 
     static func receive(_ notification: Notification) {
@@ -366,8 +368,9 @@ enum SettingsSync {
             let changed = notification.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String] ?? keys
             apply(keys.filter { changed.contains($0) })
         default:
-            break
+            return
         }
+        FeatureNotices.shared.refresh(accountChanged: reason == NSUbiquitousKeyValueStoreAccountChange)
     }
 
     private static func apply(_ keys: [String]) {
