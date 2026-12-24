@@ -211,6 +211,9 @@ struct AppTabsView: View {
     private var showsTimingLayout: Bool {
         model.started != nil || model.inspectionStarted != nil
     }
+    @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
+    @Environment(\.colorScheme) private var tabColorScheme
+    private let notices = FeatureNotices.shared
     @State private var selection = Destination.initial
     @State private var screenshotSolveID: Solve.ID?
     @State private var timerIsReady = false
@@ -253,11 +256,14 @@ struct AppTabsView: View {
         return .milliseconds(40)
     }
 
-    private enum Destination: String, CaseIterable {
+    enum Destination: String, CaseIterable {
         case home, results, tools, settings
 
         @MainActor static var initial: Self {
-            SettingsView.opensAboutForQA || SettingsView.opensFeedbackForQA || SettingsView.opensConfirmationForQA
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-cubegin-show-settings") { return .settings }
+#endif
+            return SettingsView.opensAboutForQA || SettingsView.opensFeedbackForQA || SettingsView.opensConfirmationForQA
                 || CloudKitResultsTransport.showsSyncPreview ? .settings : .home
         }
 
@@ -270,14 +276,16 @@ struct AppTabsView: View {
             }
         }
 
-        @MainActor var icon: Image {
+        @MainActor var image: UIImage {
             switch self {
-            case .home: Image("NavigationHome")
-            case .results: Image(uiImage: NavigationIcons.results)
-            case .tools: Image(uiImage: NavigationIcons.tools)
-            case .settings: Image(uiImage: NavigationIcons.settings)
+            case .home: UIImage(named: "NavigationHome") ?? UIImage()
+            case .results: NavigationIcons.results
+            case .tools: NavigationIcons.tools
+            case .settings: NavigationIcons.settings
             }
         }
+
+        @MainActor var icon: Image { Image(uiImage: image) }
     }
 
     var body: some View {
@@ -361,6 +369,10 @@ struct AppTabsView: View {
                 .background(.black.opacity(0.15))
             }
         }
+        .task(id: isActive && scenePhase == .active) {
+            await notices.setActive(isActive && scenePhase == .active)
+        }
+        .onChange(of: entryMethod) { notices.refresh() }
         .task(id: model.event) {
             model.refresh()
         }
@@ -559,7 +571,11 @@ struct AppTabsView: View {
         Label {
             Text(destination.title(in: language))
         } icon: {
-            destination.icon
+            if notices.showsNotice(in: destination) {
+                Image(uiImage: NavigationIcons.withNotice(destination, selected: selection == destination, scheme: tabColorScheme))
+            } else {
+                destination.icon
+            }
         }
     }
 
@@ -573,6 +589,11 @@ struct AppTabsView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 24, height: 24)
+                        .overlay(alignment: .topTrailing) {
+                            if notices.showsNotice(in: destination) {
+                                noticeDot.offset(x: 3, y: -3)
+                            }
+                        }
                         .frame(width: 44, height: 44)
                         .background {
                             if selection == destination {
@@ -659,6 +680,26 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
     static let results = icon("list.bullet")
     static let tools = icon("square.grid.2x2")
     static let settings = icon("gearshape")
+
+    // Native tab labels render a single image and discard SwiftUI overlays.
+    static func withNotice(_ destination: AppTabsView.Destination, selected: Bool, scheme: ColorScheme) -> UIImage {
+        let icon = destination.image
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let tint = (selected ? UIColor.systemBlue : .label).resolvedColor(with: traits)
+        let size = settings.size
+        return UIGraphicsImageRenderer(size: size).image { renderer in
+            let image = destination == .home ? icon : icon.withTintColor(tint, renderingMode: .alwaysOriginal)
+            image.draw(in: CGRect(origin: .zero, size: size))
+            let dot = CGRect(x: size.width - 8, y: 0, width: 8, height: 8)
+            let context = renderer.cgContext
+            context.setBlendMode(.clear)
+            context.fillEllipse(in: dot.insetBy(dx: -1.5, dy: -1.5))
+            context.setBlendMode(.normal)
+            context.setFillColor(UIColor.systemRed.resolvedColor(with: traits).cgColor)
+            context.fillEllipse(in: dot)
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
     static let matchHistory = icon("clock.arrow.circlepath", side: solveDetailIconSide)
     static let solveDetailDelete = icon("trash", side: solveDetailIconSide)
     static let solveDetailShare = icon("square.and.arrow.up", side: solveDetailIconSide)
@@ -2901,9 +2942,15 @@ extension CardSection where Header == EmptyView {
 }
 
 @MainActor
-func settingsLinkLabel(_ title: String, detail: String? = nil) -> some View {
+private var noticeDot: some View {
+    Circle().fill(Color.red).frame(width: 7, height: 7).accessibilityHidden(true)
+}
+
+@MainActor
+func settingsLinkLabel(_ title: String, detail: String? = nil, notice: FeatureNotice? = nil) -> some View {
     HStack {
         Text(title)
+        if let notice, FeatureNotices.shared.shows(notice) { noticeDot }
         Spacer()
         if let detail { Text(detail).foregroundStyle(.secondary) }
         Image(systemName: "chevron.forward")
@@ -3539,9 +3586,11 @@ private struct SettingsView: View {
                             path.append(.confirmation)
                         } label: {
                             settingsLinkLabel(language.text("成绩确认方式", "Result confirmation"),
-                                              detail: language.confirmationTitle(ask: confirmSolve))
+                                              detail: language.confirmationTitle(ask: confirmSolve),
+                                              notice: .solveConfirmation)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(FeatureNotices.shared.shows(.solveConfirmation) ? language.text("新功能", "New feature") : "")
                         .accessibilityIdentifier("settings.timer.confirmation")
                         Picker(language.text("计时器的时间显示", "Timer display"), selection: trackedSetting(
                             SettingsSync.binding($timerDisplay, key: TimerModel.displayKey) { $0.rawValue }, as: FeatureSettingValue.display
@@ -3662,6 +3711,7 @@ private struct SettingsView: View {
                         SettingsSync.binding($confirmSolve, key: TimerModel.confirmationKey) { $0 },
                         as: FeatureSettingValue.solveConfirmation
                     ))
+                    .onAppear { FeatureNotices.shared.markOpened(.solveConfirmation) }
                 case .imports: ResultsImportView(model: model)
                 case .clearResults: ClearResultsView(model: model)
                 case .sync: SyncSettingsView(model: model)
@@ -4657,7 +4707,6 @@ private struct SolveConfirmation: View {
     let model: TimerModel
     let solve: Solve
     let language: AppLanguage
-    @State private var showsDeleteAlert = false
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -4667,10 +4716,6 @@ private struct SolveConfirmation: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.24), ignoresSafeAreaEdges: .all)
-        .alert(language.text("确定删除这条成绩吗？", "Delete this solve?"), isPresented: $showsDeleteAlert) {
-            Button(language.text("取消", "Cancel"), role: .cancel) {}
-            Button(language.text("删除", "Delete"), role: .destructive) { model.discardUnconfirmedSolve() }
-        }
     }
 
     private var card: some View {
@@ -4696,7 +4741,7 @@ private struct SolveConfirmation: View {
                 Text(language.text("确定", "Confirm")).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            Button(language.text("删除", "Delete"), role: .destructive) { showsDeleteAlert = true }
+            Button(language.text("删除", "Delete"), role: .destructive) { model.discardUnconfirmedSolve() }
                 .frame(minHeight: 44)
         }
         .controlSize(.large)

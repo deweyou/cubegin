@@ -100,7 +100,7 @@ enum AppStoreUpdate {
         return matches.count == 1 ? matches.first?.identifier : nil
     }
 
-    private static func compareVersions(_ left: String, _ right: String) -> ComparisonResult? {
+    static func compareVersions(_ left: String, _ right: String) -> ComparisonResult? {
         func parts(_ version: String) -> [Int]? {
             let fields = version.split(separator: ".", omittingEmptySubsequences: false)
             let numbers = fields.compactMap { Int($0) }

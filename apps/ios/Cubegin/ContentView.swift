@@ -46,8 +46,12 @@ struct ContentView: View {
     }
     private var timerPressColor: Color? {
         if isInTimerCancelZone { return .red }
+        return Self.pressColor(for: model, delayTenths: startDelayTenths)
+    }
+
+    static func pressColor(for model: TimerModel, delayTenths: Int) -> Color? {
         if model.isReady { return .green }
-        return model.isPressing ? .red : nil
+        return model.isPressing && delayTenths > 0 ? .red : nil
     }
     @State private var showsProjectList = false
     @State private var assistScramble: AssistScramble?

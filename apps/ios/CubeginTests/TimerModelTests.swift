@@ -2127,6 +2127,27 @@ struct TimerModelTests {
         }
     }
 
+    @Test func pressColorFollowsDelayAndReadiness() async throws {
+        try await withFixture { fixture in
+            let model = fixture.model()
+            model.refresh()
+            try await waitForGeneration(model)
+            model.press(.touch, delayTenths: 0, minimumHold: .milliseconds(250))
+            #expect(ContentView.pressColor(for: model, delayTenths: 0) == nil)
+            try await waitUntil { model.isReady }
+            #expect(ContentView.pressColor(for: model, delayTenths: 0) == .green)
+            model.cancelPress()
+
+            model.press(.touch, delayTenths: 3, minimumHold: .milliseconds(250))
+            #expect(ContentView.pressColor(for: model, delayTenths: 3) == .red)
+            model.cancelPress()
+
+            model.press(.touch, delayTenths: 0)
+            #expect(ContentView.pressColor(for: model, delayTenths: 0) == .green)
+            model.cancelPress()
+        }
+    }
+
     @Test(arguments: [false, true])
     func readyTouchTakesPriorityOverTheLastSolveAction(usesInspection: Bool) async throws {
         try await withFixture { fixture in
