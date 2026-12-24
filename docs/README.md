@@ -25,7 +25,9 @@ Open **Algorithms** in the website navigation to browse 119 three-by-three CFOP 
 
 ## Cube engine
 
-The Rust engine provides standard and training scrambles, full and auxiliary solving, SVG puzzle diagrams, and 3D move playback. It is available through Swift, Kotlin and Web/WASM. Open **Playground** in the website navigation to try the Web SDK.
+For everyday practice, use `random_event_algorithm` in Rust or `randomEventAlgorithm` in Swift and Kotlin. Seeded APIs remain available for reproducible tests.
+
+The Rust engine provides standard and training scrambles, full and auxiliary solving, SVG puzzle diagrams, and 3D move playback. Roux first-block hints can keep one bottom color fixed and show a solution for each of the four adjacent sides. The engine is available through Swift, Kotlin and Web/WASM. Open **Playground** in the website navigation to try the Web SDK.
 
 The **Scramble Generator** creates scrambles and displays the final state net. The **Puzzle Renderer** uses `cubegin/render` and includes a 3D Clock preview and scramble playback. For sticker puzzles, it lets you set the starting orientation and edit the face colors for each puzzle. It can export the current view as a PNG with a transparent or custom-colored background, or record the full algorithm as a video in supported browsers.
 

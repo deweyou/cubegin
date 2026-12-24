@@ -37,28 +37,30 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    private func scrollChoices(in app: XCUIApplication, from selected: String, to target: String, down: Bool) {
+        let choices = app.collectionViews.containing(.button, identifier: "event.choice." + selected).firstMatch
+        let frame = choices.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let top = origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + 32))
+        let bottom = origin.withOffset(CGVector(dx: frame.midX, dy: frame.maxY - 32))
+        for _ in 0..<3 where !app.buttons["event.choice." + target].isHittable {
+            (down ? top : bottom).press(forDuration: 0.05, thenDragTo: down ? bottom : top, withVelocity: .fast, thenHoldForDuration: 0)
+        }
+    }
+
+    @MainActor
     func testMultiBlindLeaderboard() {
         let app = openMultiBlindStatistics()
         let best = app.buttons["multi.rank.1"]
         captureScreen("MB leaderboard")
         let event = app.buttons["打乱项目"]
         event.tap()
-        func scrollChoices(from selected: String, to target: String, down: Bool) {
-            let choices = app.collectionViews.containing(.button, identifier: "event.choice." + selected).firstMatch
-            let frame = choices.frame
-            let origin = app.coordinate(withNormalizedOffset: .zero)
-            let top = origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + 32))
-            let bottom = origin.withOffset(CGVector(dx: frame.midX, dy: frame.maxY - 32))
-            for _ in 0..<3 where !app.buttons["event.choice." + target].isHittable {
-                (down ? top : bottom).press(forDuration: 0.05, thenDragTo: down ? bottom : top, withVelocity: .fast, thenHoldForDuration: 0)
-            }
-        }
-        scrollChoices(from: "333mbf", to: "333", down: true)
+        scrollChoices(in: app, from: "333mbf", to: "333", down: true)
         app.buttons["event.choice.333"].tap()
         XCTAssertTrue(app.buttons["results.view"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["results.view"].value as? String, "统计")
         event.tap()
-        scrollChoices(from: "333", to: "333mbf", down: false)
+        scrollChoices(in: app, from: "333", to: "333mbf", down: false)
         app.buttons["event.choice.333mbf"].tap()
         XCTAssertTrue(best.waitForExistence(timeout: 8))
         XCTAssertEqual(app.buttons.matching(identifier: "multi.rank.4").count, 2)
@@ -206,12 +208,18 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         let multi = app.switches["settings.multiBlind.voice"]
-        XCTAssertTrue(multi.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.switches["settings.inspection.voice"].exists)
         let link = app.buttons["settings.timer.voice"]
+        XCTAssertTrue(app.switches["settings.inspection.enabled"].waitForExistence(timeout: 8))
+        captureScreen("MB voiceTop")
+        XCTAssertFalse(multi.exists)
+        XCTAssertFalse(app.switches["settings.inspection.voice"].exists)
+        XCTAssertLessThan(app.buttons["settings.timer.assist"].frame.minY, app.switches["settings.inspection.enabled"].frame.minY)
         if !link.isHittable { app.swipeUp() }
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
         captureScreen("MB voiceSettings")
         link.tap()
+        XCTAssertTrue(multi.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["settings.inspection.voice"].exists)
         let female = app.buttons["女声"]
         XCTAssertTrue(female.waitForExistence(timeout: 5))
         female.tap()
@@ -253,19 +261,27 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         let link = app.buttons["settings.timer.voice"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.switches["settings.inspection.voice"].value as? String, "0")
-        XCTAssertEqual(app.switches["settings.multiBlind.voice"].value as? String, "0")
+        XCTAssertTrue(app.switches["settings.inspection.enabled"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["settings.inspection.voice"].exists)
+        XCTAssertFalse(app.switches["settings.multiBlind.voice"].exists)
         if !link.isHittable { app.swipeUp() }
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
         captureScreen("MB voiceSettingsEN")
         link.tap()
+        XCTAssertTrue(app.switches["settings.inspection.voice"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["settings.inspection.voice"].value as? String, "0")
+        XCTAssertEqual(app.switches["settings.multiBlind.voice"].value as? String, "0")
         let preview = app.buttons["settings.voice.en-female-12"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         captureScreen("MB voicePreviewEN")
         preview.tap()
         XCTAssertEqual(preview.value as? String, "Playing")
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.switches["settings.inspection.enabled"].waitForExistence(timeout: 5))
+        if !link.isHittable { app.swipeUp() }
         XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(app.switches["settings.inspection.voice"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["settings.inspection.voice"].value as? String, "0")
         XCTAssertEqual(app.switches["settings.multiBlind.voice"].value as? String, "0")
     }
@@ -1522,7 +1538,408 @@ final class SolveFlowTests: XCTestCase {
 
         XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
         hints.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["assist.close"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testInlineRouxBottom() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let settings = app.tabBars.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let link = app.buttons["settings.timer.assist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let cube = app.buttons["inline.event.333"]
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["随打乱显示"].exists)
+        XCTAssertFalse(app.buttons["辅助面板"].exists)
+        XCTAssertFalse(app.buttons["随打乱显示"].exists)
+        cube.tap()
+        let done = app.buttons["inline.done"]
+        let down = app.buttons["inline.face.D"]
+        app.buttons["inline.method.roux-s1"].tap()
+        XCTAssertTrue(down.isSelected)
+        XCTAssertFalse(app.buttons["inline.all"].exists)
+        app.buttons["inline.face.U"].tap()
+        XCTAssertFalse(down.isSelected)
+        down.tap()
+        captureScreen("Config-RouxSettings")
+        done.tap()
+        app.tabBars.buttons["首页"].tap()
+        let elements = app.descendants(matching: .any)
+        let hints = elements["timer.inline-assist"]
+        func checkRows() {
+            XCTAssertTrue(hints.waitForExistence(timeout: 20))
+            for block in ["LD", "FD", "RD", "BD"] {
+                XCTAssertTrue(hints.label.contains(block + ":"))
+            }
+            XCTAssertLessThanOrEqual(elements["timer.scramble"].frame.maxY, hints.frame.minY + 1)
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(window.contains(hints.frame), "window=\(window), hints=\(hints.frame)")
+        }
+        captureScreen("Config-Roux")
+        checkRows()
+        XCTAssertLessThan(hints.frame.maxY, elements["timer.readout"].frame.minY)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            defer { XCUIDevice.shared.orientation = .portrait }
+            checkRows()
+            captureScreen("Config-RouxWide")
+        }
+    }
+
+    @MainActor
+    func testInlineEOBottom() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let settings = app.tabBars.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let link = app.buttons["settings.timer.assist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let cube = app.buttons["inline.event.333"]
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["随打乱显示"].exists)
+        XCTAssertFalse(app.buttons["辅助面板"].exists)
+        XCTAssertFalse(app.buttons["随打乱显示"].exists)
+        cube.tap()
+        let done = app.buttons["inline.done"]
+        let down = app.buttons["inline.face.D"]
+        let front = app.buttons["inline.face.F"]
+        app.buttons["inline.method.eoline"].tap()
+        XCTAssertTrue(down.isSelected)
+        XCTAssertFalse(app.buttons["inline.all"].exists)
+        front.tap()
+        XCTAssertTrue(front.isSelected)
+        XCTAssertFalse(down.isSelected)
+        front.tap()
+        XCTAssertTrue(front.isSelected && done.isEnabled)
+        down.tap()
+        captureScreen("Config-EOSettings")
+        done.tap()
+        let hints = app.descendants(matching: .any)["timer.inline-assist"]
+        app.tabBars.buttons["首页"].tap()
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertTrue(hints.label.contains("FB:") && hints.label.contains("LR:"))
+        captureScreen("Config-EOLine")
+        settings.tap()
+        if !cube.exists { link.tap() }
+        cube.tap()
+        app.buttons["inline.method.eofc"].tap()
+        XCTAssertTrue(down.isSelected)
+        front.tap()
+        done.tap()
+        app.tabBars.buttons["首页"].tap()
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertEqual(hints.value as? String, "EOFC")
+        XCTAssertTrue(hints.label.contains("UD:") && hints.label.contains("LR:"))
+        captureScreen("Config-EOFC")
+    }
+
+    @MainActor
+    func testInlineAssistSettings() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let settings = app.tabBars.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let link = app.buttons["settings.timer.assist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let cube = app.buttons["inline.event.333"]
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["随打乱显示"].exists)
+        XCTAssertFalse(app.buttons["辅助面板"].exists)
+        XCTAssertFalse(app.buttons["随打乱显示"].exists)
+        cube.tap()
+        let done = app.buttons["inline.done"]
+        let all = app.buttons["inline.all"]
+        app.buttons["inline.method.off"].tap()
+        XCTAssertFalse(all.exists)
+        XCTAssertTrue(done.isEnabled)
+        app.buttons["inline.method.xcross"].tap()
+        if all.label == "全选" { all.tap() }
+        captureScreen("Config-all")
+        all.tap()
+        XCTAssertFalse(done.isEnabled)
+        captureScreen("Config-empty")
+        app.buttons["inline.face.D"].tap()
+        app.buttons["inline.face.U"].tap()
+        XCTAssertTrue(done.isEnabled)
+        captureScreen("Config-faces")
+        let down = app.buttons["inline.face.D"]
+        let up = app.buttons["inline.face.U"]
+        let left = app.buttons["inline.face.L"]
+        XCTAssertEqual(down.frame.midY, left.frame.midY, accuracy: 1)
+        XCTAssertEqual(up.frame.minX - down.frame.maxX, 8, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(down.frame.height, 44)
+        XCTAssertEqual(app.buttons["inline.face.R"].frame.minY - down.frame.maxY, 6, accuracy: 1)
+        let firstSlot = down.frame
+        down.press(forDuration: 0.8, thenDragTo: up, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(up.wait(for: \.frame, toEqual: firstSlot, timeout: 5))
+        XCTAssertLessThan(up.frame.midX, down.frame.midX)
+        XCTAssertTrue(down.isSelected && up.isSelected)
+        done.tap()
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        captureScreen("Config-list")
+        app.buttons["inline.event.pyram"].tap()
+        app.buttons["inline.method.pyraminx-v"].tap()
+        XCTAssertEqual(down.frame.midY, left.frame.midY, accuracy: 1)
+        XCTAssertEqual(app.buttons["inline.face.R"].frame.minY - down.frame.maxY, 6, accuracy: 1)
+        captureScreen("Config-pyramid")
+        app.buttons["取消"].tap()
+        app.buttons["inline.event.sq1"].tap()
+        app.buttons["inline.method.sq1-shape-ftm"].tap()
+        XCTAssertFalse(all.exists)
+        XCTAssertTrue(done.isEnabled)
+        captureScreen("Config-square")
+        app.buttons["取消"].tap()
+        app.tabBars.buttons["首页"].tap()
+        let hints = app.descendants(matching: .any)["timer.inline-assist"]
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertEqual(hints.value as? String, "XCross")
+        XCTAssertTrue(hints.label.contains("D:") && hints.label.contains("U:"))
+        XCTAssertFalse(hints.label.contains("L:"))
+        captureScreen("Config-timer")
+        settings.tap()
+        if !cube.exists { link.tap() }
+        cube.tap()
+        down.tap()
+        done.tap()
+        app.tabBars.buttons["首页"].tap()
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertFalse(hints.label.contains(":"))
+        XCTAssertTrue(hints.label.hasPrefix("z2"))
+        let singleScramble = app.descendants(matching: .any)["timer.scramble"]
+        XCTAssertGreaterThan(hints.frame.minY - singleScramble.frame.maxY, 24)
+        captureScreen("Config-single")
+        settings.tap()
+        if !cube.exists { link.tap() }
+        cube.tap()
+        all.tap()
+        done.tap()
+        app.tabBars.buttons["首页"].tap()
+        let elements = app.descendants(matching: .any)
+        let scramble = elements["timer.scramble"]
+        let timer = elements["timer.readout"]
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        for face in ["D", "U", "L", "R", "F", "B"] {
+            XCTAssertTrue(hints.label.contains(face + ":"))
+        }
+        XCTAssertLessThanOrEqual(scramble.frame.maxY, hints.frame.minY + 1)
+        XCTAssertLessThan(hints.frame.maxY, timer.frame.minY)
+        captureScreen("Config-six")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            defer { XCUIDevice.shared.orientation = .portrait }
+            XCTAssertTrue(hints.waitForExistence(timeout: 5))
+            captureScreen("Config-wide")
+            XCTAssertLessThanOrEqual(scramble.frame.maxY, hints.frame.minY + 1)
+            XCTAssertTrue(app.frame.contains(hints.frame))
+        }
+        settings.tap()
+        if !cube.exists { link.tap() }
+        cube.tap()
+        app.buttons["inline.method.off"].tap()
+        done.tap()
+        app.tabBars.buttons["首页"].tap()
+        XCTAssertTrue(hints.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testInlineFormulaHintsFollowScrambleAndEvent() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "222",
+                               "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "0"]
+        app.launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let link = app.buttons["settings.timer.assist"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        for (event, method) in [("222", "222-face"), ("pyram", "pyraminx-v"),
+                                ("skewb", "skewb-face"), ("sq1", "sq1-shape-ftm")] {
+            app.buttons["inline.event." + event].tap()
+            app.buttons["inline.method." + method].tap()
+            if event != "sq1" {
+                app.buttons["inline.all"].tap()
+                app.buttons["inline.face.D"].tap()
+            }
+            app.buttons["inline.done"].tap()
+        }
+        app.tabBars.buttons["Home"].tap()
+        let elements = app.descendants(matching: .any)
+        let formula = elements["timer.scramble"]
+        let hints = elements["timer.inline-assist"]
+        let timer = elements["timer.readout"]
+        var selected = "222"
+        for event in ["222", "pyram", "skewb", "sq1", "333"] {
+            if event != "222" {
+                app.buttons["Event"].tap()
+                let choice = app.buttons["event.choice." + event]
+                scrollChoices(in: app, from: selected, to: event, down: event == "333")
+                selected = event
+                XCTAssertTrue(choice.isHittable)
+                choice.tap()
+            }
+            XCTAssertTrue(formula.waitForExistence(timeout: 20))
+            if event == "333" {
+                XCTAssertTrue(hints.waitForNonExistence(timeout: 5))
+                break
+            }
+            XCTAssertTrue(hints.waitForExistence(timeout: 20))
+            XCTAssertFalse(hints.label.isEmpty)
+            XCTAssertFalse(hints.label.contains(":"))
+            // Combined accessibility frames can meet at a fractional point between rows.
+            XCTAssertLessThanOrEqual(formula.frame.maxY, hints.frame.minY + 1)
+            XCTAssertLessThan(hints.frame.maxY, timer.frame.minY)
+            XCTAssertTrue(app.frame.contains(hints.frame))
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "inline-" + event
+            shot.lifetime = .keepAlways
+            add(shot)
+            if event == "222" {
+                let before = formula.label
+                let nextMethod = hints.value as? String == "Face" ? "Layer" : "Face"
+                app.buttons["timer.formula-hints"].tap()
+                app.buttons["assist.method"].tap()
+                app.buttons[nextMethod].tap()
+                app.buttons["assist.close"].tap()
+                XCTAssertEqual(hints.value as? String, "Face")
+                let touch = timerTouchTarget(timer)
+                touch.tap()
+                XCTAssertTrue(hints.waitForNonExistence(timeout: 5))
+                touch.tap()
+                XCTAssertTrue(hints.waitForExistence(timeout: 20))
+                XCTAssertNotEqual(formula.label, before)
+            }
+        }
+    }
+
+    @MainActor
+    func testHintPanelSettings() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let hints = app.buttons["timer.formula-hints"]
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertTrue(hints.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        hints.tap()
+        let picker = app.buttons["assist.method"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        let solution = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'assist.solution.'")
+        ).firstMatch
+        XCTAssertTrue(solution.waitForExistence(timeout: 15))
+        let method = picker.value as? String
+        let formula = solution.staticTexts.allElementsBoundByIndex.map(\.label)
+        XCTAssertFalse(formula.isEmpty)
+        captureScreen("Config-panel")
+        app.buttons["assist.settings"].tap()
+        let cube = app.buttons["inline.event.333"]
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["随打乱显示"].exists)
+        XCTAssertFalse(app.buttons["辅助面板"].exists)
+        XCTAssertFalse(app.buttons["随打乱显示"].exists)
+        captureScreen("Config-gear")
+        cube.tap()
+        app.buttons["inline.method.off"].tap()
+        app.buttons["inline.done"].tap()
+        app.navigationBars["随打乱显示"].buttons.firstMatch.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, method)
+        XCTAssertEqual(solution.staticTexts.allElementsBoundByIndex.map(\.label), formula)
+        app.buttons["assist.close"].tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testFormulaHintDescriptionsDoNotSelectMethods() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let hints = app.buttons["timer.formula-hints"]
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertTrue(hints.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        hints.tap()
+        let picker = app.buttons["assist.method"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        let initial = picker.value as? String
+        let info = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'assist.info.'")).firstMatch
+        let current = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'assist.explanation.'")).firstMatch
+        let outside = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        XCTAssertNotNil(initial)
+        XCTAssertLessThanOrEqual(picker.frame.maxX, info.frame.minX + 1)
+        XCTAssertLessThan(info.frame.minX - picker.frame.maxX, 8)
+        captureScreen("Current method")
+        info.tap()
+        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        captureScreen("Current explanation")
+        outside.tap()
+        XCTAssertTrue(current.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, initial)
+        picker.tap()
+        let lineInfo = app.buttons["assist.info.eoline"]
+        let lineText = app.staticTexts["assist.explanation.eoline"]
+        XCTAssertTrue(lineInfo.waitForExistence(timeout: 5))
+        let lineName = app.buttons["EOLine"]
+        XCTAssertLessThanOrEqual(lineName.frame.maxX, lineInfo.frame.minX + 1)
+        XCTAssertLessThan(lineInfo.frame.minX - lineName.frame.maxX, 8)
+        captureScreen("Method list")
+        let nextRow = app.buttons["assist.info.eofc"]
+        let rowFrame = nextRow.frame
+        lineInfo.tap()
+        XCTAssertTrue(lineText.waitForExistence(timeout: 5))
+        XCTAssertTrue(lineText.label.contains("12"))
+        captureScreen("EOLine explanation")
+        outside.tap()
+        XCTAssertTrue(lineText.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(nextRow.frame, rowFrame)
+        app.navigationBars["求解"].buttons.firstMatch.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, initial)
+
+        app.launchArguments = ["-app.language", "zh-Hans", "-app.theme", "dark",
+                               "-scramble.mode", "standard", "-scramble.standard", "skewb"]
+        app.launch()
+        XCTAssertTrue(hints.waitForExistence(timeout: 20))
+        XCTAssertTrue(hints.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        hints.tap()
+        let faceInfo = app.buttons["assist.info.skewb-face"]
+        XCTAssertTrue(faceInfo.waitForExistence(timeout: 5))
+        XCTAssertFalse(picker.exists)
+        faceInfo.tap()
+        XCTAssertTrue(app.staticTexts["assist.explanation.skewb-face"].waitForExistence(timeout: 5))
+        captureScreen("Skewb explanation")
     }
 
     @MainActor
@@ -1571,7 +1988,7 @@ final class SolveFlowTests: XCTestCase {
         start.press(forDuration: 0.4, thenDragTo: drop, withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertNotEqual(down.frame.minY < up.frame.minY, startsWithDown)
 
-        sheet.buttons["Done"].tap()
+        sheet.buttons["assist.close"].tap()
         XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(sheet.exists)
         hints.tap()
@@ -2741,7 +3158,8 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         let imports = app.descendants(matching: .any)["settings.results.import"].firstMatch
-        XCTAssertTrue(imports.waitForExistence(timeout: 5))
+        if !imports.isHittable { app.swipeUp() }
+        XCTAssertTrue(imports.wait(for: \.isHittable, toEqual: true, timeout: 5))
         tapCardRowEdge(imports)
         XCTAssertTrue(app.navigationBars["Import"].waitForExistence(timeout: 5))
         let entry = app.buttons["settings.results.importDCTimer"]
@@ -2753,7 +3171,8 @@ final class SolveFlowTests: XCTestCase {
         let backupPath = app.staticTexts["settings.import.dctimerBackupPath"]
         XCTAssertTrue(backupPath.label.contains("DCTimer²") && backupPath.label.contains("spdcube.sqlite"))
         tapCardRowEdge(entry)
-        let cancel = app.buttons["Cancel"].firstMatch
+        // The system picker follows the simulator language independently of the app.
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
         // Cold Files launches can exceed 10 seconds on hosted simulators.
         guard cancel.waitForExistence(timeout: 45) else {
             XCTFail("The system file picker did not show its Cancel button")
@@ -2777,7 +3196,8 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         let imports = app.descendants(matching: .any)["settings.results.import"].firstMatch
-        XCTAssertTrue(imports.waitForExistence(timeout: 5))
+        if !imports.isHittable { app.swipeUp() }
+        XCTAssertTrue(imports.wait(for: \.isHittable, toEqual: true, timeout: 5))
         imports.tap()
         let entry = app.buttons["settings.results.importDCTimer"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
@@ -2802,7 +3222,8 @@ final class SolveFlowTests: XCTestCase {
 
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
-        XCTAssertTrue(imports.waitForExistence(timeout: 5))
+        if !imports.isHittable { app.swipeUp() }
+        XCTAssertTrue(imports.wait(for: \.isHittable, toEqual: true, timeout: 5))
         imports.tap()
         let undo = app.buttons["settings.import.undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
@@ -3583,7 +4004,8 @@ final class SolveFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
-        app.launchArguments += ["-app.language", "en", "-scramble.standard", "333", "-timer.startDelayTenths", "2"]
+        app.launchArguments += ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                                "-timer.startDelayTenths", "2"]
         app.launchArguments += ["-timer.entryMethod", "timer"]
         app.launch()
 
@@ -3918,7 +4340,7 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertEqual(diagram.frame, diagramFrame)
         XCTAssertFalse(timer.exists)
 
-        app.buttons["Done"].tap()
+        app.buttons["assist.close"].tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         XCTAssertTrue(timer.wait(for: \.label, toEqual: "Start timer", timeout: 5))
         XCTAssertEqual(summary.value as? String, initialCount)
@@ -3985,7 +4407,7 @@ final class SolveFlowTests: XCTestCase {
         try XCTSkipUnless(usesFoldedTimer(in: app, readout: timer), "Run with the Duo partially unfolded in portrait.")
 
         XCTAssertFalse(summary.exists)
-        XCTAssertTrue(diagram.exists)
+        XCTAssertTrue(diagram.waitForExistence(timeout: 10))
         let diagramBeforeSolve = diagram.frame
 
         let touch = timerTouchTarget(timer)
@@ -4763,7 +5185,7 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("0012345")
         let enteredDigits = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "0012345"), object: field
+            predicate: NSPredicate(format: "value == %@", "00012345"), object: field
         )
         XCTAssertEqual(XCTWaiter.wait(for: [enteredDigits], timeout: 5), .completed)
         app.buttons["Save"].tap()

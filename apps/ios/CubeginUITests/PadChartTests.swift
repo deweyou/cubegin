@@ -46,9 +46,9 @@ final class PadChartTests: XCTestCase {
         attachScreenshot("iPad top bar aligned controls")
 
         hints.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
-        let done = app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
-        done.tap()
+        let close = app.buttons["assist.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
         XCTAssertTrue(project.wait(for: \.isHittable, toEqual: true, timeout: 5))
         project.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let training = app.buttons["event.mode.training"]

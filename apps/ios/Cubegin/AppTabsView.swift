@@ -793,10 +793,10 @@ extension View {
             .frame(maxWidth: .infinity, minHeight: 44)
     }
 
-    func averageResultTileStyle(highlightColor: Color? = nil) -> some View {
+    func averageResultTileStyle(highlightColor: Color? = nil, highlightOpacity: Double = 0.15) -> some View {
         let shape = AverageSolveTile.shape
         return averageResultTileLayout()
-            .background(highlightColor?.opacity(0.15) ?? .clear, in: shape)
+            .background(highlightColor?.opacity(highlightOpacity) ?? .clear, in: shape)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
             .contentShape(shape)
     }
@@ -2901,7 +2901,7 @@ extension CardSection where Header == EmptyView {
 }
 
 @MainActor
-private func settingsLinkLabel(_ title: String, detail: String? = nil) -> some View {
+func settingsLinkLabel(_ title: String, detail: String? = nil) -> some View {
     HStack {
         Text(title)
         Spacer()
@@ -3373,7 +3373,7 @@ private struct SettingsView: View {
     let model: TimerModel
     let contentInsets: LandscapeContentInsets?
     let isSelected: Bool
-    private enum Page: Hashable { case voice, gestures, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
+    private enum Page: Hashable { case voice, gestures, assist, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
     @State private var path: [Page] = opensConfirmationForQA ? [.confirmation] : (opensFeedbackForQA ? [.feedback] : [])
     @State private var versionTapCount = 0
     @State private var startDelayBeforeEditing: Int?
@@ -3386,8 +3386,6 @@ private struct SettingsView: View {
     @AppStorage(TimerModel.keepTimerScreenOnKey) private var keepsTimerScreenOn = true
     @AppStorage(TimerModel.inspectionKey) private var usesInspection = false
     @AppStorage(TimerModel.trainingInspectionKey) private var usesTrainingInspection = false
-    @AppStorage(InspectionVoice.multiBlindEnabledKey) private var multiVoiceEnabled = true
-    @AppStorage(InspectionVoice.inspectionEnabledKey) private var inspectionVoiceEnabled = false
     @AppStorage(InspectionVoice.voiceKey) private var voice = InspectionVoice.female
     @AppStorage(TimerModel.startDelayKey) private var startDelayTenths = TimerModel.defaultStartDelayTenths
     @AppStorage(TimerModel.displayKey) private var timerDisplay = TimerDisplay.realtime
@@ -3448,6 +3446,9 @@ private struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.startDelay")
         }
+    }
+
+    @ViewBuilder private var inspectionAndVoiceSettings: some View {
         Toggle(language.text("WCA 观察", "WCA inspection"), isOn: trackedSetting(
             SettingsSync.binding($usesInspection, key: TimerModel.inspectionKey) { $0 }, as: FeatureSettingValue.inspection
         ))
@@ -3456,16 +3457,7 @@ private struct SettingsView: View {
             Toggle(language.text("训练中启用观察", "Inspection in training"), isOn: trackedSetting(
                 SettingsSync.binding($usesTrainingInspection, key: TimerModel.trainingInspectionKey) { $0 }, as: FeatureSettingValue.trainingInspection
             ))
-            Toggle(language.text("观察报时", "Inspection calls"), isOn: trackedSetting(
-                SettingsSync.binding($inspectionVoiceEnabled, key: InspectionVoice.inspectionEnabledKey) { $0 }
-            ) { .inspectionVoice($0 ? voice : .off) })
-            .accessibilityIdentifier("settings.inspection.voice")
         }
-        Toggle(language.text("多盲报时", "Multi-Blind reminders"), isOn: trackedSetting(
-            SettingsSync.binding($multiVoiceEnabled, key: InspectionVoice.multiBlindEnabledKey) { $0 },
-            as: FeatureSettingValue.multiBlindVoice
-        ))
-        .accessibilityIdentifier("settings.multiBlind.voice")
         cardRowButton {
             path.append(.voice)
         } label: {
@@ -3534,10 +3526,6 @@ private struct SettingsView: View {
                     }
                 }
                 CardSection(SettingsSection.timer.title(in: language)) {
-                    Toggle(language.text("计时页保持常亮", "Keep timer screen on"), isOn: trackedSetting(
-                        SettingsSync.binding($keepsTimerScreenOn, key: TimerModel.keepTimerScreenOnKey) { $0 }, as: FeatureSettingValue.keepScreenOn
-                    ))
-                        .accessibilityIdentifier("settings.timer.keepScreenOn")
                     Picker(language.text("成绩产生方式", "Result entry"), selection: trackedSetting(
                         SettingsSync.binding($entryMethod, key: TimerModel.entryMethodKey) { $0.rawValue }, as: FeatureSettingValue.entryMethod
                     )) {
@@ -3563,6 +3551,12 @@ private struct SettingsView: View {
                             }
                         }
                         .accessibilityIdentifier("settings.timer.display")
+                    }
+                    Toggle(language.text("计时页保持常亮", "Keep timer screen on"), isOn: trackedSetting(
+                        SettingsSync.binding($keepsTimerScreenOn, key: TimerModel.keepTimerScreenOnKey) { $0 }, as: FeatureSettingValue.keepScreenOn
+                    ))
+                        .accessibilityIdentifier("settings.timer.keepScreenOn")
+                    if entryMethod == .timer {
                         timerSettings
                     }
                     cardRowButton {
@@ -3572,6 +3566,16 @@ private struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.timer.gestures")
+                    cardRowButton {
+                        path.append(.assist)
+                    } label: {
+                        settingsLinkLabel(language.text("辅助公式", "Formula hints"))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.timer.assist")
+                    if entryMethod == .timer {
+                        inspectionAndVoiceSettings
+                    }
                 }
                 CardSection(SettingsSection.results.title(in: language)) {
                     cardRowButton {
@@ -3647,11 +3651,12 @@ private struct SettingsView: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .voice:
-                    TimerVoiceSettingsView(voice: trackedSetting(
+                    TimerVoiceSettingsView(usesInspection: usesInspection, voice: trackedSetting(
                         SettingsSync.binding($voice, key: InspectionVoice.voiceKey) { $0.rawValue },
                         as: FeatureSettingValue.announcementVoice
                     ))
                 case .gestures: TimerGestureSettingsView()
+                case .assist: InlineAssistSettings()
                 case .confirmation:
                     SolveConfirmationSettingsView(confirmSolve: trackedSetting(
                         SettingsSync.binding($confirmSolve, key: TimerModel.confirmationKey) { $0 },
@@ -3873,6 +3878,12 @@ private struct SyncSettingsView: View {
         .accessibilityIdentifier("settings.sync.icloudSync")
     }
 
+    private var syncStatusTrailingInset: CGFloat {
+        // On iOS 27 the form footer already includes the extra inset beside the switch.
+        if #available(iOS 27, *) { return 0 }
+        return cardShadowInset
+    }
+
     private var syncStatus: some View {
         HStack(alignment: .top, spacing: 8) {
             switch model.cloudSyncStatus {
@@ -3920,8 +3931,7 @@ private struct SyncSettingsView: View {
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.leading)
         .padding(.horizontal, cardShadowInset)
-        // The switch has an additional trailing inset inside its card row.
-        .padding(.trailing, cardShadowInset)
+        .padding(.trailing, syncStatusTrailingInset)
         .padding(.top, 6)
         .frame(maxWidth: .infinity, minHeight: refreshTargetSize, alignment: .topLeading)
     }
@@ -4016,6 +4026,9 @@ private struct PrivacySettingsView: View {
 }
 
 private struct TimerVoiceSettingsView: View {
+    let usesInspection: Bool
+    @AppStorage(InspectionVoice.multiBlindEnabledKey) private var multiVoiceEnabled = true
+    @AppStorage(InspectionVoice.inspectionEnabledKey) private var inspectionVoiceEnabled = false
     @Binding var voice: InspectionVoice
     @StateObject private var preview = TimerVoicePlayer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4040,13 +4053,26 @@ private struct TimerVoiceSettingsView: View {
                     .accessibilityIdentifier("settings.voice.selection")
                 }
             }
-            CardSection(language.text("观察报时", "Inspection calls")) {
+            CardSection {
+                if usesInspection {
+                    Toggle(language.text("观察报时", "Inspection calls"), isOn: trackedSetting(
+                        SettingsSync.binding($inspectionVoiceEnabled, key: InspectionVoice.inspectionEnabledKey) { $0 }
+                    ) { .inspectionVoice($0 ? voice : .off) })
+                    .accessibilityIdentifier("settings.inspection.voice")
+                } else {
+                    Text(language.text("观察报时", "Inspection calls"))
+                }
                 ForEach([8, 12], id: \.self) { seconds in
                     row(language.text("%@ 秒", "%@ seconds", "\(seconds)"),
                         clip: voice.inspectionClip(seconds: seconds, language: language))
                 }
             }
-            CardSection(language.text("多盲报时", "Multi-Blind reminders")) {
+            CardSection {
+                Toggle(language.text("多盲报时", "Multi-Blind reminders"), isOn: trackedSetting(
+                    SettingsSync.binding($multiVoiceEnabled, key: InspectionVoice.multiBlindEnabledKey) { $0 },
+                    as: FeatureSettingValue.multiBlindVoice
+                ))
+                .accessibilityIdentifier("settings.multiBlind.voice")
                 ForEach(1...6, id: \.self) { index in
                     let minutes = index * 10
                     row(language.text("%@ 分钟", "%@ minutes", "\(minutes)"),

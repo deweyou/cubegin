@@ -9,6 +9,12 @@ final class EngineTests:XCTestCase {
   let solution=try solve(facelets:s.facelets)
   XCTAssertTrue(try evaluate(algorithm:s.algorithm+" "+solution).solved)
  }
+ func testRandomEventAlgorithm() throws {
+  let algorithm = try randomEventAlgorithm(event: "skewb")
+  XCTAssertEqual(algorithm.split(separator: " ").count, 11)
+  XCTAssertFalse(try evaluateEvent(event: "skewb", algorithm: algorithm).solved)
+  XCTAssertThrowsError(try randomEventAlgorithm(event: "333mbld"))
+ }
  func testExpandedCapabilities() throws {
   XCTAssertTrue(try evaluateEvent(event:"444",algorithm:"Rw U").svg.contains("svg"))
   XCTAssertTrue(try generateTraining(id:"333.pll",seed:42,optionsJson:"{}").contains("333.pll"))

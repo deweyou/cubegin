@@ -7,6 +7,33 @@ import UIKit
 import WebKit
 @testable import CubeginApp
 
+struct StandardScrambleTests {
+    @Test func practiceScramblesUseTheEventGenerator() async throws {
+        for event in ["skewb", "pyram"] {
+            let scramble = try await Engine.scramble(event: event)
+            let moves = scramble.algorithm.split(separator: " ")
+            #expect(moves.filter { $0.first?.isUppercase == true }.count == 11)
+            #expect(scramble.svg.contains("<svg"))
+        }
+    }
+}
+
+@MainActor
+struct PadTimerLayoutTests {
+    @Test func timerSizeFollowsWindowWidthAndRespectsHeight() {
+        func size(_ width: CGFloat, _ height: CGFloat) -> CGFloat {
+            TimerTypography.padSize(frame: CGSize(width: width, height: height), contentWidth: width - 48)
+        }
+
+        #expect(size(375, 700) == 76)
+        #expect(size(523, 700) == 76)
+        #expect(size(648, 700) == 96)
+        #expect(size(1032, 1376) == 120)
+        #expect(size(1376, 1032) == 140)
+        #expect(size(1032, 700) == 126)
+    }
+}
+
 @MainActor
 struct DuoTimerLayoutTests {
     @Test func recognizesTheInnerDisplayFromItsHinge() {
@@ -471,6 +498,20 @@ struct ToolGridTests {
 }
 
 struct AppLanguageTests {
+    @Test func assistMethodsHaveLocalizedExplanations() {
+        for event in ["333", "333fm", "222", "pyram", "skewb", "sq1"] {
+            for method in AssistMethod.available(for: event) {
+                let english = method.explanation(in: .english)
+                #expect(!english.isEmpty)
+                for language in AppLanguage.allCases where language != .english {
+                    let explanation = method.explanation(in: language)
+                    #expect(!explanation.isEmpty)
+                    #expect(explanation != english)
+                }
+            }
+        }
+    }
+
     @Test func translationTablesShareKeysAndFormatArguments() throws {
         var reference: Set<String>?
         for language in [AppLanguage.traditionalChinese, .japanese, .korean] {
@@ -1899,6 +1940,110 @@ struct TimerModelTests {
             #expect(model.saveManualSolve(milliseconds: 12_345, penalty: nil, context: context) == nil)
             #expect(model.solves.count == 1)
         }
+    }
+
+    @Test
+    func inlineHintsCoverStandardSmallPuzzles() async throws {
+        let cases: [(String, String, [AssistMethod], [String])] = [
+            ("222", "R U F", [.cubeFace, .cubeLayer], ["D", "U", "L", "R", "F", "B"]),
+            ("skewb", "R U B", [.skewbFace], ["U", "R", "F", "D", "L", "B"]),
+            ("pyram", "R U L", [.pyraminxV], ["D", "L", "R", "F"]),
+            ("sq1", "(1,0) / (0,3) /", [.shapeFTM, .shapeTwist], ["shape"])
+        ]
+        for (event, algorithm, methods, targets) in cases {
+            #expect(AssistMethod.inlineMethods(for: event) == methods)
+            for method in methods {
+                let results = try await Engine.assistSolutions(event: event, method: method, algorithm: algorithm)
+                #expect(results.map(\.target) == targets)
+                #expect(results.allSatisfy { $0.setupRotation.isEmpty })
+            }
+        }
+        for event in ["333", "333oh"] {
+            #expect(AssistMethod.inlineMethods(for: event) == [.cross, .xcross, .eoline, .eofc, .rouxFirst])
+            let filtered = try await Engine.assistSolutions(event: event, method: .xcross, algorithm: "R U F",
+                                                            directions: ["U", "D"])
+            #expect(filtered.map(\.target) == ["U", "D"])
+        }
+        for event in ["333bld", "333fm", "333.easy_cross", "222.cll", "444"] {
+            #expect(AssistMethod.inlineMethods(for: event) == nil)
+        }
+    }
+
+    @Test
+    func inlineRouxKeepsBottomAndPanelTargetsSeparate() async throws {
+        for event in ["333", "333oh"] {
+            var draft = InlineAssistSelection(event: event)
+            draft.methodID = AssistMethod.rouxFirst.rawValue
+            #expect(draft.usesBottomFace)
+            for face in draft.order {
+                draft.bottomFace = face
+                let saved = InlineAssistSelection(event: event, saved: draft.encoded)
+                let results = try await Engine.assistSolutions(event: event, method: .rouxFirst,
+                                                               algorithm: "R U F", directions: saved.targets.map(\.id))
+                #expect(Set(results.map(\.target)).count == 4)
+                #expect(results.allSatisfy { $0.target.hasSuffix(face) })
+            }
+            let panel = try await Engine.assistSolutions(event: event, method: .rouxFirst, algorithm: "R U F")
+            #expect(panel.count == 8)
+        }
+    }
+
+    @Test
+    func inlineEOUsesTwoAxesPerBottom() async throws {
+        for event in ["333", "333oh"] {
+            var draft = InlineAssistSelection(event: event, saved: #"{"methodID":"cross","order":["D","U","L","R","F","B"],"selected":["U","L"]}"#)
+            #expect(draft.bottom == "D")
+            for method in [AssistMethod.eoline, .eofc] {
+                draft.methodID = method.rawValue
+                for face in draft.order {
+                    draft.bottomFace = face
+                    let saved = InlineAssistSelection(event: event, saved: draft.encoded)
+                    #expect(saved.bottom == face)
+                    let ids = saved.targets.map(\.id)
+                    #expect(ids.count == 2)
+                    let results = try await Engine.assistSolutions(event: event, method: method, algorithm: "R U F",
+                                                                   directions: ids)
+                    #expect(results.map(\.target) == ids)
+                    #expect(results.last?.setupRotation.hasSuffix("y") == true)
+                }
+            }
+            draft.methodID = "xcross"
+            #expect(draft.targets.map(\.id) == ["U", "L"])
+        }
+    }
+
+    @Test
+    func inlineSelectionKeepsOrderWhenDisabled() {
+        var draft = InlineAssistSelection(event: "333")
+        #expect(draft.method == nil)
+        draft.methodID = "cross"
+        draft.selected = []
+        #expect(!draft.canSave)
+        draft.order.swapAt(0, 1)
+        draft.selected = ["D", "U"]
+        #expect(draft.canSave)
+        draft.methodID = nil
+        let saved = InlineAssistSelection(event: "333", saved: draft.encoded)
+        #expect(saved.targets.map(\.id) == ["U", "D"])
+        #expect(saved.method == nil)
+        draft.methodID = "xcross"
+        #expect(InlineAssistSelection(event: "222", saved: draft.encoded).method == nil)
+        var shape = InlineAssistSelection(event: "sq1")
+        shape.methodID = AssistMethod.shapeFTM.rawValue
+        #expect(shape.canSave && shape.targets.isEmpty)
+    }
+
+    @Test
+    func panelMethodsFollowEventAndDisplayOrder() {
+        let speed: [AssistMethod] = [.cross, .xcross, .eoline, .eofc, .rouxFirst, .petrusFirst,
+                                     .cfopF2L, .zzF2L, .rouxStages, .petrusStages]
+        for event in ["333", "333oh"] {
+            #expect(AssistMethod.available(for: event) == speed)
+            #expect(AssistMethod.inlineMethods(for: event) == [.cross, .xcross, .eoline, .eofc, .rouxFirst])
+        }
+        #expect(AssistMethod.available(for: "333fm") == [.block, .petrusFirst, .petrusStages, .eoDr])
+        #expect(AssistMethod.available(for: "333bld").isEmpty)
+        #expect(AssistMethod.available(for: MultiBlind.event).isEmpty)
     }
 
     @Test

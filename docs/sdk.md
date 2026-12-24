@@ -19,6 +19,10 @@ const batch = await api.generateBatch('333', 42, 5);
 const assist = await api.solveAssist('333', ['cross', 'eoline'], 'R U F', {
   max_depth: 12,
 });
+// 固定 D 底，依次返回 LD、FD、RD、BD 四个左侧第一块。省略 targets 时仍返回原来的八项。
+const blocks = await api.solveAssist('333', ['roux-s1'], 'R U F', {
+  targets: ['bottom:D'],
+});
 const timeline = await api.playerTimeline('sq1', '(1,0) /');
 const halfway = await api.playerSvg('sq1', '(1,0) /', 1, 0.5);
 const geometry = await api.playerFrame('sq1', '(1,0) /', 1, 0.5);
@@ -37,6 +41,7 @@ Web SDK 的 `playerSvgWithFoldouts(event, algorithm, completed, progress, camera
 ```swift
 import Cubegin
 // CPU 密集调用由 App 的后台执行器调度。
+let algorithm = try randomEventAlgorithm(event: "skewb")
 let s = try generateEvent(event: "pyram", seed: 42)
 let result = try evaluateEvent(event: "pyram", algorithm: s.algorithm)
 let solution = try solveEvent(event: "pyram", algorithm: s.algorithm)
@@ -47,12 +52,15 @@ let frameSVG = try playerSvg(event: "sq1", algorithm: "(1,0) /", completed: 1, p
 ```kotlin
 import io.github.deweyou.cubegin.*
 // 在应用管理的后台 worker 或 dispatcher 调用。
+val algorithm = randomEventAlgorithm("skewb")
 val s = generateEvent("pyram", 42u)
 val result = evaluateEvent("pyram", s.algorithm)
 val solution = solveEvent("pyram", s.algorithm)
 val trainingJson = generateTraining("333.pll", 42u, "{}")
 val frameSvg = playerSvg("sq1", "(1,0) /", 1u, 0.5)
 ```
+
+Rust 的 `random_event_algorithm` 和 Swift、Kotlin 的 `randomEventAlgorithm` 直接返回常规单条打乱公式。日常练习使用这个入口。需要在同一版本复现实验时，使用带种子的 `generateEvent`。金字塔和斜转的搜索顺序现在随种子变化，同一种子在升级前后的公式可能不同。
 
 原生项目记录通过 `stateJson` 暴露状态，结构可变的训练、辅助求解和回放结果使用 JSON 字符串。Swift 和 Kotlin 名称由 UniFFI 生成。iOS App 使用根 Swift Package 的绑定，Kotlin 绑定随 AAR 交付。选项沿用 Web API 的 JSON 键名。`solveAssist` 接收方法名的 JSON 数组，错误通过绑定显式返回。
 

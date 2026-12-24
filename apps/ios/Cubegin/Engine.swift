@@ -48,10 +48,11 @@ enum AssistMethod: String, Identifiable, Sendable {
             default: return []
             }
         }
-        return switch solverEvent(for: event) {
-        case "333":
-            [.cross, .xcross, .eoline, .eofc, .rouxFirst, .rouxStages, .petrusFirst, .petrusStages,
-             .cfopF2L, .zzF2L, .block, .eoDr]
+        return switch event {
+        case "333", "333oh":
+            [.cross, .xcross, .eoline, .eofc, .rouxFirst, .petrusFirst,
+             .cfopF2L, .zzF2L, .rouxStages, .petrusStages]
+        case "333fm": [.block, .petrusFirst, .petrusStages, .eoDr]
         case "222": [.cubeFace, .cubeLayer]
         case "sq1": [.shapeFTM, .shapeTwist]
         case "pyram": [.pyraminxV]
@@ -105,7 +106,8 @@ struct AssistSolution: Decodable, Identifiable, Sendable {
 }
 
 enum Engine {
-    static func assistSolutions(event: String, method: AssistMethod, algorithm: String) async throws -> [AssistSolution] {
+    static func assistSolutions(event: String, method: AssistMethod, algorithm: String,
+                                directions: [String] = []) async throws -> [AssistSolution] {
         try Task.checkCancellation()
         return try await Task.detached(priority: .userInitiated) {
 #if canImport(Cubegin)
@@ -120,7 +122,7 @@ enum Engine {
             // Training scrambles generated without orientation options use the D face.
             let targets: [String]? = switch event {
             case "333.easy_cross", "333.easy_xcross": ["D"]
-            default: nil
+            default: directions.isEmpty ? nil : directions
             }
             let options = try encoder.encode(SearchOptions(targets: targets))
             let methods = try JSONEncoder().encode([method.rawValue])
@@ -175,13 +177,13 @@ enum Engine {
     static func algorithm(event: String) async throws -> String {
         try await Task.detached(priority: .userInitiated) {
 #if canImport(Cubegin)
-            let seed = UInt32.random(in: .min ... .max)
             if event.contains(".") {
+                let seed = UInt32.random(in: .min ... .max)
                 struct TrainingResult: Decodable { let algorithm: String }
                 let json = try generateTraining(id: event, seed: seed, optionsJson: "{}")
                 return try JSONDecoder().decode(TrainingResult.self, from: Data(json.utf8)).algorithm
             }
-            return try generateEvent(event: event, seed: seed).algorithm
+            return try randomEventAlgorithm(event: event)
 #else
             throw EngineError.sdkMissing
 #endif

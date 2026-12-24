@@ -18,6 +18,8 @@ DCTimer 导入测试用合成备份验证逐组切换项目。首次打开、重
 `CubeginUITests/` 通过同一个 scheme 运行。当前 XCUITest 从冷启动开始，等待真实 SDK
 生成三阶打乱，长按并松开开始计时，点按停止，标记 DNF，再重启 App 打开成绩详情并校验
 罚时和原打乱。Debug App 根据测试会话 ID 使用独立的临时成绩文件，两次启动共用该文件。
+用 `SolveFlowTests/testFormulaHintDescriptionsDoNotSelectMethods` 检查三阶求解列表和斜转单解法面板，验证面板首页和求解列表的说明浮层、点外部关闭、列表不移位及返回时保留原选择。核对浅色和深色下的说明按钮与文字，检查放大字体后说明完整换行。
+
 辅助公式用例切换 Cross 和 XCross，核对转体在公式开头，直接拖动两条解法，并验证重新打开时恢复上次方法和顺序。单测验证不同项目、分组和方法的偏好隔离，以及新打乱按保存的目标顺序显示。训练界面用例通过项目弹窗的分段按钮选择训练项目，检查简单 XCross 显示入口、PLL 隐藏入口。使用 SDK 验证简单十字与简单 XCross 只返回 D 面，以及 F2L 训练省略已完成的 Cross。
 横屏用例另外检查双栏内容、右侧四个 Tab 的切换、开表时隐藏侧栏且数字横纵居中、停表后回到右栏、
 从左侧和原侧栏区域点按停表、转屏时保留成绩详情，以及项目列表滚回顶部后可选择三阶速拧。
@@ -60,6 +62,10 @@ DCTimer 导入测试用合成备份验证逐组切换项目。首次打开、重
 符合条件的最新成绩在 +2、DNF 和删除之后显示礼花按钮。点按立即重播，在等候自动播放时点按也只播一次。改判罚后没有任何纪录时隐藏，改回来时恢复按钮。界面用例验证首次停表自动播放、改为 DNF、恢复后只允许手动重播，以及删除后入口消失。
 
 彩纸从屏幕底部左右两角贴边喷出。每次庆祝在计时页底部居中显示一颗单行的系统玻璃胶囊。同一把刷新多项时按单次、Ao5、Ao12 排列在同一条提示中，提示淡入后再淡出。单次和首次成绩的庆祝动画应用在概要的 best 数值上，Ao5、Ao12 的动画应用在概要里对应的数字上。首次播放后，对应数字持续使用成绩列表的最佳成绩绿色，重播时保持绿色。更换最新成绩或判罚使某项纪录失效时，按当前成绩重新判断。普通 iPhone 竖屏的提示在底部导航上方预留 24 pt。Duo 半折竖屏时，提示浮在成绩概要和打乱图上方。概要和打乱图保留 8 pt 折痕边距，庆祝前后位置一致。彩纸从上半屏的底部两角喷出。动画期间仍可点按计时页控件。单测覆盖八种提示的中英文文案。UI 测试覆盖首次成绩、仅 Ao12、Ao5 与 Ao12 同时刷新，以及三项纪录合并成一条提示后的对齐和自动消失。开启系统「减少动态效果」后检查成绩保持静态。
+
+用 `SolveFlowTests/testInlineFormulaHintsFollowScrambleAndEvent` 检查常规二阶、斜转、金字塔和 Square-1 的辅助公式位置、计时隐藏、停表更新和切回三阶后的清理。用 `SolveFlowTests/testHintPanelSettings` 检查从辅助面板的齿轮直接进入「随打乱显示」项目列表并保存后，返回仍显示原解法和结果。用 `SolveFlowTests/testInlineRouxBottom` 检查 Roux 底色单选、四行标签和横竖屏边界，Rust 测试 `roux_fixed_bottom_replays_four_left_blocks` 回放六种底色的第一块。用 `SolveFlowTests/testInlineEOBottom` 检查 EOLine 和 EOFC 的单选底色、切换解法和双行轴向标签，用 `inlineEOUsesTwoAxesPerBottom` 核对速拧和单手六种底色的求解目标与转体。用 `SolveFlowTests/testInlineAssistSettings` 检查关闭、方向全选与清空、完成按钮校验、复形解法、保存和首页显示。检查三阶三列和金字塔两列的方向按钮，长按拖动后保持原有选中状态。手动确认跨行排序后重新打开仍保留顺序，辅助面板切换方法不影响首页。对照 iPhone 横竖屏、Duo 半折竖屏和 iPad 最小窗口，确认单向时省略标签并保留起手转体，多向时恢复方向标签。检查三阶六向 Cross 和 XCross 每行一个方向，起手转体和各步清晰分开，空间充足时打乱与提示之间的空白增大，紧凑时自动缩小，计时数字位置保持不变。二阶、斜转和金字塔的多向解法分两列且各自单行，Square-1 长复形公式可以换行。
+
+在 iPad 上将首页窗口缩到 375 × 700pt，检查待机读数使用 76pt 基准字号。用隔离成绩检查 9:59:59.999 和 9:59:59.999+，确认毫秒和加号均完整可见，停表按钮与打乱图无重叠。逐渐拉宽窗口，检查数字平滑放大。
 
 计时显示需覆盖实时、到秒和仅观察。检查 WCA 观察读数和停表后的三位小数，并确认切到手动后轻点计时区直接打开录入。手动录入覆盖分格从左到右输入、高亮当前格、点选改单格、非零时可提前保存、分钟和秒位校验、小时位、+2、空时间 DNF、取消和保存失败重试。只有保存成功才推进打乱。成绩详情的无惩罚、+2 和 DNF 始终单选。零秒 DNF 在详情及计时页均不可修改判罚。iPhone 竖屏录入时对照键盘弹出前后的截图，确认底部面板贴着键盘，背后的计时页保持原位。检查小窗口和横屏键盘弹出后，判罚和保存操作仍可到达。
 
@@ -150,7 +156,7 @@ CI 使用 arm64 macOS 和 Xcode 26.2。iOS Release 和模拟器测试构建复�
 新增或修改界面时，先找出应用里承担同类任务的页面和组件。交付时记录对照页面、
 实际验证的设备和窗口状态，以及未覆盖的场景。
 
-- **先找参照，再实现**：检查现有的分段切换、项目选择、列表行、排序柄、选中标记、工具栏和弹层。交互相同且样式契约一致时复用同一个组件或布局规则，例如项目和成绩类型共用 `CapsuleSegmentButton`，分组和辅助公式共用 `ListReorderHandle`。需要共享一套样式时，把规则放在共同组件里。
+- **先找参照，再实现**：检查现有的分段切换、项目选择、列表行、排序柄、选中标记、工具栏和弹层。交互相同且样式契约一致时复用同一个组件或布局规则，例如项目和成绩类型共用 `CapsuleSegmentButton`，辅助公式方向和平均成绩详情内的单次成绩共用 `averageResultTileStyle`，分组和辅助公式共用 `ListReorderHandle`。需要共享一套样式时，把规则放在共同组件里。
 - **新旧场景并排验收**：在同一设备、窗口尺寸和状态下，对照文字基线、边距、间距、字号、图标尺寸和颜色，分别验证默认、选中、展开、排序及不可用等实际存在的状态，再点按或拖动确认行为一致。系统安全区或任务差异导致的有意变化，在验收记录里说明原因。共享组件有改动时，回看受影响的现有页面。
 - **可测的布局关系写入回归**：入口是否可点、同一行上的对齐、面板边界等能稳定断言的行为，优先补到已有 UI 测试里。外观细节用同尺寸截图对照。
 
@@ -162,6 +168,8 @@ CI 使用 arm64 macOS 和 Xcode 26.2。iOS Release 和模拟器测试构建复�
 - **弹层**：在受影响的窄窗口或折叠姿态检查 Popover 和 modal 的轮廓、关闭入口、内容滚动及最后一项可达。对照实际截图确认面板落在窗口内。调整分段、选中勾号或展开箭头时，检查窄窗口内与文字的比例，以及收起和展开两种状态。
 
 ## 模拟器与交互验证
+
+在 iOS 26 和 27 模拟器上运行 `testResultsSyncShowsRetryAfterAnOptInError` 和 `testResultsSyncShowsTheLastSuccessfulTimeAndCanRefresh`，检查重试和刷新图标与同步开关的右缘对齐。用例使用模拟同步状态，无需登录 iCloud。
 
 冷启动后，从计时页首次进入「设置」或「成绩」，检查设置分组标题和成绩类型切换项的位置
 用灰色占位保留，表单或真实成绩就绪后替换占位。成绩类型栏最多显示三个同款圆条，
@@ -181,7 +189,7 @@ Debug 构建传入 `--measure-picker` 可按默认动态字体逐项测量中英
 `compactPicker` 和 `regularPicker` 包含选中态图标、训练文案、箭头及最小点击宽度。
 窗口控制区、工具栏系统留白和辅助公式图标占位需另计。分别在 iPad 全屏和约 697 pt 宽、仍显示顶部 Tab 的浮窗运行 `PadChartTests/testPadTopBarKeepsLongTrainingProjectAccessible` 和 `PadChartTests/testPadTopBarKeepsMegaminxTrainingProjectAccessible`。两条用例分别选择四阶的 `RLDX center solved` 和五魔方的 `last slot + last layer`，检查项目与 Tab 的间距、可点按和完整可访问性名称。全屏检查完整标题，浮窗检查按钮留出部分标题宽度，并通过截图确认单行省略。
 
-用 `testLandscapeLongestTimerAndSummary` 和 `testPadTimerKeepsItsCenterThroughLongSolve` 验证 10 小时自动停表、读数居中与罚时操作。真机分别在静音开关开、关时试听并核对观察和多盲报时，检查耳机、来电中断及播放结束后的媒体混音。
+用 `testLandscapeLongestTimerAndSummary` 和 `testPadTimerKeepsItsCenterThroughLongSolve` 验证 10 小时自动停表、读数居中与罚时操作。用 `testMultiBlindVoiceIsIndependentOfInspection` 和 `testEnglishVoicePreviewWithRemindersOff` 验证报时开关仅在语音报时页显示、观察关闭时仍可试听、返回再进入时开关状态不变。真机分别在静音开关开、关时试听并核对观察和多盲报时，检查耳机、来电中断及播放结束后的媒体混音。
 
 切后台后用 `testRelayInspectsOnceBeforeTiming` 核对观察取消、正式计时继续和正常保存。用 `testMultiBlindReturnsAtLimitAndKeepsDraft` 核对后台超时返回后直接录入、再次切后台保留还原数与罚时。单测覆盖计入离开时长、保留观察判罚、跳过已错过的报时以及到钟只生成一份草稿。
 

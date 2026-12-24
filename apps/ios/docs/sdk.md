@@ -15,7 +15,7 @@ node scripts/build-ios.mjs --app-only
 
 Engine.swift 在 Task.detached 上调用同步 Rust 接口，结果再回到产品状态：
 
-- generateEvent：项目 ID 与随机 UInt32 seed → 打乱公式。
+- 常规项目调用 `randomEventAlgorithm(event:)`，由引擎从系统随机源生成打乱。多盲逐颗使用三盲生成器，连拧和同屏 PK 也复用常规项目入口。
 - generateTraining：训练 ID、seed 与默认 optionsJson `{}` → JSON；App 解码 algorithm。
 - evaluateEvent：项目 ID 与公式 → 状态与 SVG 展开图。
 - solveAssist：项目、方法 JSON、公式、搜索选项 → 辅助解法 JSON。计时页为三阶、二阶、Square-1、金字塔和斜转提供项目对应的辅助方法，每个目标保留一条结果。三阶的预设名称和面片掩码仅通过 SDK 接口使用。

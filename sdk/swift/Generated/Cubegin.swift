@@ -1167,6 +1167,14 @@ public func playerTimeline(event: String, algorithm: String)throws  -> String  {
     )
 })
 }
+public func randomEventAlgorithm(event: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCubeginError_lift) {
+        uniffiCallStatus in
+    uniffi_cubegin_native_fn_func_random_event_algorithm(
+        FfiConverterString.lower(event),uniffiCallStatus
+    )
+})
+}
 public func render(facelets: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCubeginError_lift) {
         uniffiCallStatus in
@@ -1312,6 +1320,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_cubegin_native_checksum_func_player_timeline() != 17038) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_cubegin_native_checksum_func_random_event_algorithm() != 55005) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_cubegin_native_checksum_func_render() != 51496) {
