@@ -141,7 +141,11 @@
     },
     "20": {
       "version": "1.2.0",
-      "commit": "1e2c9cc6874003050ad17759c6a935d0b30e9da8"
+      "commit": "1e2c9cc6874003050ad17759c6a935d0b30e9da8",
+      "archive": "local:CubeginReleaseArchives/ios/1.2.0/20/Cubegin-ios-1.2.0-build-20.xcarchive.zip",
+      "archiveSha256": "fdd06d4177144c507bfd9d0b7b50ef49f3eef8a09273ea7318cd0f3f217c26f6",
+      "ipa": "local:CubeginReleaseArchives/ios/1.2.0/20/Cubegin-ios-1.2.0-build-20.ipa",
+      "ipaSha256": "c44db921b3ce9bd3b5bca02d6314c418ec2dfbf2d51f48171b58d8d645bb47ba"
     }
   }
 }
