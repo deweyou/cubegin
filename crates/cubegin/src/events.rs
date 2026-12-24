@@ -1,7 +1,9 @@
 use crate::{PuzzleError, SolveError};
 pub use cubegin_puzzle::events::{EventInfo, catalog, inverse_event};
 use cubegin_puzzle::events::{EventState, tokenize};
-pub use cubegin_scramble::events::{EventScramble, generate_event, generate_multi_blind};
+pub use cubegin_scramble::events::{
+    EventScramble, generate_event, generate_multi_blind, random_event_algorithm,
+};
 pub use cubegin_solver::events::solve_event;
 use serde::Serialize;
 #[derive(Debug, Serialize)]

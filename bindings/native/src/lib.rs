@@ -131,6 +131,10 @@ fn event_scramble_record(s: cubegin::events::EventScramble) -> EventScramble {
     }
 }
 #[uniffi::export]
+pub fn random_event_algorithm(event: String) -> Result<String, CubeginError> {
+    Ok(cubegin::events::random_event_algorithm(&event)?)
+}
+#[uniffi::export]
 pub fn generate_event(event: String, seed: u32) -> Result<EventScramble, CubeginError> {
     Ok(event_scramble_record(cubegin::events::generate_event(
         &event, seed,

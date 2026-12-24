@@ -1,6 +1,16 @@
 import SwiftUI
 import WebKit
 
+enum TimerTypography {
+    static let phoneSize: CGFloat = 76
+
+    static func padSize(frame: CGSize, contentWidth: CGFloat) -> CGFloat {
+        let limit: CGFloat = frame.width > frame.height ? 140 : 120
+        let widthSize = max(phoneSize, contentWidth * 0.16)
+        return max(1, min(limit, widthSize, frame.height * 0.18))
+    }
+}
+
 struct ContentView: View {
     @Bindable var model: TimerModel
     let isTimerSelected: Bool
@@ -515,7 +525,7 @@ struct ContentView: View {
 
         return VStack(spacing: 0) {
             VStack(spacing: sectionSpacing) {
-                currentScramble(width: width)
+                currentScramble(width: width, availableHeight: formulaHeight)
                     .frame(width: width, height: formulaHeight)
 
                 Group {
@@ -726,14 +736,14 @@ struct ContentView: View {
         let maximumWidth: CGFloat = isPad ? .infinity : 880
         let horizontalPadding: CGFloat = 24
         let contentWidth = max(1, min(width, maximumWidth) - 2 * horizontalPadding)
+        let timerWidth = max(1, min(timerFrame.width, maximumWidth) - 2 * horizontalPadding)
         let timerFontSize: CGFloat
         if isPad {
-            let limit: CGFloat = timerFrame.width > timerFrame.height ? 140 : 120
-            timerFontSize = max(1, min(limit, (timerFrame.width - 2 * horizontalPadding) * 0.16, timerFrame.height * 0.18))
+            timerFontSize = TimerTypography.padSize(frame: timerFrame.size, contentWidth: timerWidth)
         } else if usesDuoWideLayout {
             timerFontSize = 90
         } else {
-            timerFontSize = timerFrame.width > 600 ? 110 : 76
+            timerFontSize = timerFrame.width > 600 ? 110 : TimerTypography.phoneSize
         }
         let timerNumberHeight = timerFontSize * 1.2
         let showsControlsInPage = !isPad
@@ -762,7 +772,6 @@ struct ContentView: View {
         let visibleDiagramWidth = summaryHeight * diagramAspectRatio
         let availableSummaryWidth = max(summaryWidth, footerWidth - visibleDiagramWidth)
         let summaryTextWidth = usesLargeSummary ? min(220, availableSummaryWidth) : summaryWidth
-        let timerWidth = max(1, min(timerFrame.width, maximumWidth) - 2 * horizontalPadding)
         let longestTimeParts = TimerModel.displayParts(.infinity)
         let longestSingle = longestTimeParts.joined() + "+"
         let recentValueStyle: Font = usesDuoWideLayout ? .subheadline : .body
@@ -799,7 +808,7 @@ struct ContentView: View {
                         phoneControls
                             .padding(.leading, usesDuoWideLayout ? controlIconInset : 0)
                     }
-                    currentScramble(width: contentWidth)
+                    currentScramble(width: contentWidth, availableHeight: formulaHeight)
                         .frame(height: formulaHeight)
                         .padding(.top, controlSpacing)
                 }
@@ -1018,7 +1027,7 @@ struct ContentView: View {
         .disabled(model.busy || isTiming)
     }
 
-    private func currentScramble(width: CGFloat, fontScale: CGFloat = 1) -> some View {
+    private func currentScramble(width: CGFloat, availableHeight: CGFloat? = nil, fontScale: CGFloat = 1) -> some View {
         Group {
             if isPreparingScramble {
                 if showsGenerating {
@@ -1026,7 +1035,15 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
             } else if model.relayScrambles == nil {
-                scrambleFormula(width: width, fontScale: fontScale)
+                if let scramble = model.scramble, model.mode == .standard,
+                   AssistMethod.inlineMethods(for: model.event) != nil {
+                    InlineAssistLayout(event: model.event, scramble: scramble, availableHeight: availableHeight) {
+                        scrambleFormula(width: width, fontScale: fontScale)
+                    }
+                    .id(model.event)
+                } else {
+                    scrambleFormula(width: width, fontScale: fontScale)
+                }
             }
         }
         .frame(maxWidth: .infinity)

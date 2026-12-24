@@ -310,6 +310,11 @@ RustBuffer uniffi_cubegin_native_fn_func_player_svg(RustBuffer event, RustBuffer
 RustBuffer uniffi_cubegin_native_fn_func_player_timeline(RustBuffer event, RustBuffer algorithm, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_FN_FUNC_RANDOM_EVENT_ALGORITHM
+#define UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_FN_FUNC_RANDOM_EVENT_ALGORITHM
+RustBuffer uniffi_cubegin_native_fn_func_random_event_algorithm(RustBuffer event, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_FN_FUNC_RENDER
 #define UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_FN_FUNC_RENDER
 RustBuffer uniffi_cubegin_native_fn_func_render(RustBuffer facelets, RustCallStatus *_Nonnull out_status
@@ -702,6 +707,12 @@ uint16_t uniffi_cubegin_native_checksum_func_player_svg(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_CHECKSUM_FUNC_PLAYER_TIMELINE
 #define UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_CHECKSUM_FUNC_PLAYER_TIMELINE
 uint16_t uniffi_cubegin_native_checksum_func_player_timeline(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_CHECKSUM_FUNC_RANDOM_EVENT_ALGORITHM
+#define UNIFFI_FFIDEF_UNIFFI_CUBEGIN_NATIVE_CHECKSUM_FUNC_RANDOM_EVENT_ALGORITHM
+uint16_t uniffi_cubegin_native_checksum_func_random_event_algorithm(void
     
 );
 #endif

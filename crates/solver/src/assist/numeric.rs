@@ -23,6 +23,7 @@ fn distance(name: &str, indices: &[usize]) -> i32 {
     table(name, indices) as i32
 }
 const TURNS: &str = "UDLRFB";
+const ROUX_LEFT_BLOCK: [usize; 4] = [72, 96, 50, 225];
 #[derive(Clone, Copy)]
 enum Kind {
     Cross,
@@ -84,7 +85,7 @@ impl Kind {
             Self::Eofc => v[0] == 1656 && v[1] == 1104 && v[2] & 15 == 0,
             Self::Eoline => v[0] == 106 && v[1] == 0,
             Self::Petrus => v[0] == 102 && v[1] == 136 && v[2] == 12,
-            Self::Roux => v == [72, 96, 50, 225],
+            Self::Roux => v == ROUX_LEFT_BLOCK,
         }
     }
     fn pruning(self, s: State) -> i32 {
@@ -160,6 +161,54 @@ fn values(family: &str, name: &str) -> Vec<String> {
         .map(|v| v.as_str().unwrap().into())
         .collect()
 }
+// Hold the chosen bottom fixed and bring each adjacent side to the left.
+// The ordinary eight Roux targets allow x rotations and must stay independent.
+fn roux_bottom(
+    bottom: &str,
+    algorithm: &str,
+    max_depth: usize,
+) -> Result<Vec<Solution>, SolveError> {
+    let index = values("cross", "CROSS_TARGETS")
+        .iter()
+        .position(|face| face == bottom)
+        .ok_or_else(|| fail(format!("unknown Roux bottom: {bottom}")))?;
+    let base = RULES["cross"]["CROSS_ROTATIONS"][0][index]
+        .as_str()
+        .unwrap();
+    let faces = RULES["cross"]["CROSS_MOVE_STRINGS"][0][index]
+        .as_str()
+        .unwrap()
+        .as_bytes();
+    let mut map: [u8; 6] = faces.try_into().unwrap();
+    let mut results = Vec::with_capacity(4);
+    for yaw in ["", "y", "y2", "y'"] {
+        let label = format!("{}{bottom}", map[2] as char);
+        let rotation = format!("{base} {yaw}");
+        let state = initial(
+            Kind::Roux,
+            algorithm,
+            std::str::from_utf8(&map).unwrap(),
+            State(ROUX_LEFT_BLOCK),
+        )?;
+        let mut path = Vec::new();
+        if !(0..=max_depth).any(|depth| dfs(Kind::Roux, state, depth, 6, &mut path)) {
+            return Err(fail(format!(
+                "no roux-s1 solution for {label} within {max_depth}"
+            )));
+        }
+        results.push(solution(
+            "roux-s1",
+            &label,
+            &label,
+            rotation.trim(),
+            &format_path(&path, TURNS),
+        ));
+        let [u, d, l, r, f, b] = map;
+        map = [u, d, f, b, r, l];
+    }
+    Ok(results)
+}
+
 pub fn solve(
     method: &str,
     algorithm: &str,
@@ -174,8 +223,13 @@ pub fn solve(
         "petrus-s1" => ("petrus", "PETRUS_TARGETS", 8),
         _ => ("roux", "ROUX_TARGETS", 9),
     };
-    let labels = values(family, target_key);
     let max_depth = options.max_depth.unwrap_or(limit);
+    if let ("roux-s1", Some([target])) = (method, options.targets.as_deref())
+        && let Some(bottom) = target.strip_prefix("bottom:")
+    {
+        return roux_bottom(bottom, algorithm, max_depth);
+    }
+    let labels = values(family, target_key);
     let mut results = Vec::new();
     for index in targets(&labels, options)? {
         let mut candidates = Vec::new();

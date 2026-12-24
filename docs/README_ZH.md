@@ -25,7 +25,9 @@ Cubegin 官网的中英文首页均提供 App Store 下载链接，并在受支�
 
 ## 魔方引擎
 
-Rust 引擎提供标准打乱、训练打乱、完整求解和辅助求解、SVG 展开图与 3D 转动回放。应用可通过 Swift、Kotlin 或 Web/WASM 使用这些能力。打开官网导航中的 **Playground** 即可试用 Web SDK。
+日常练习可用 Rust 的 `random_event_algorithm` 或 Swift、Kotlin 的 `randomEventAlgorithm` 生成随机打乱。需要复现测试时可使用带种子的接口。
+
+Rust 引擎提供标准打乱、训练打乱、完整求解和辅助求解、SVG 展开图与 3D 转动回放。Roux 第一块支持固定底色，分别求出四个相邻侧面的解法。应用可通过 Swift、Kotlin 或 Web/WASM 使用这些能力。打开官网导航中的 **Playground** 即可试用 Web SDK。
 
 「打乱生成」生成打乱并显示最终状态展开图。「魔方渲染」通过 Web SDK 的 `cubegin/render` 支持魔表的 3D 预览和打乱回放，也支持为贴纸类魔方设置起始朝向和逐面配色，可将当前画面下载为透明或自选背景色的 PNG，也可在支持录制的浏览器中下载完整公式回放。
 
