@@ -4657,7 +4657,6 @@ private struct SolveConfirmation: View {
     let model: TimerModel
     let solve: Solve
     let language: AppLanguage
-    @State private var showsDeleteAlert = false
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -4667,10 +4666,6 @@ private struct SolveConfirmation: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.24), ignoresSafeAreaEdges: .all)
-        .alert(language.text("确定删除这条成绩吗？", "Delete this solve?"), isPresented: $showsDeleteAlert) {
-            Button(language.text("取消", "Cancel"), role: .cancel) {}
-            Button(language.text("删除", "Delete"), role: .destructive) { model.discardUnconfirmedSolve() }
-        }
     }
 
     private var card: some View {
@@ -4696,7 +4691,7 @@ private struct SolveConfirmation: View {
                 Text(language.text("确定", "Confirm")).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            Button(language.text("删除", "Delete"), role: .destructive) { showsDeleteAlert = true }
+            Button(language.text("删除", "Delete"), role: .destructive) { model.discardUnconfirmedSolve() }
                 .frame(minHeight: 44)
         }
         .controlSize(.large)

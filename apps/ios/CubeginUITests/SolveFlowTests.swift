@@ -4981,9 +4981,6 @@ final class SolveFlowTests: XCTestCase {
         }
         finishSolve()
         captureScreen("Solve confirmation")
-        app.buttons["删除"].tap()
-        let alert = app.alerts["确定删除这条成绩吗？"]
-        alert.buttons["取消"].tap()
         app.buttons["+2"].tap()
         XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
         XCTAssertFalse(app.buttons["删除这条成绩"].exists)
@@ -4992,7 +4989,8 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertEqual(summary.value as? String, "1 / 1")
         finishSolve()
         app.buttons["删除"].tap()
-        alert.buttons["删除"].tap()
+        XCTAssertTrue(app.buttons["确定"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["确定删除这条成绩吗？"].exists)
         XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 15))
         XCTAssertEqual(summary.value as? String, "1 / 1")
         finishSolve()
@@ -5012,7 +5010,8 @@ final class SolveFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
-                               "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO"]
+                               "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO",
+                               "-timer.confirmSolve", "NO"]
         app.launch()
 
         let hints = app.buttons["timer.formula-hints"]
