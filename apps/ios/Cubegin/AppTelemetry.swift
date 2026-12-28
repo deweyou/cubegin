@@ -341,7 +341,7 @@ enum ResultMoveScope: String {
 enum FeatureSettingValue: Equatable {
     case multiBlindVoice(Bool), announcementVoice(InspectionVoice)
     case theme(AppTheme), language(AppLanguage?), iCloudSync(Bool)
-    case keepScreenOn(Bool), entryMethod(SolveEntryMethod), solveConfirmation(Bool), display(TimerDisplay), haptics(Bool)
+    case keepScreenOn(Bool), entryMethod(SolveEntryMethod), solveConfirmation(SolveConfirmationMode), display(TimerDisplay), haptics(Bool)
     case startDelay(Int), inspection(Bool), trainingInspection(Bool), inspectionVoice(InspectionVoice)
     case swipe(TimerSwipeDirection, TimerSwipeAction), includeDNF(Bool)
 
@@ -371,7 +371,9 @@ enum FeatureSettingValue: Equatable {
         case .theme(let theme): theme.rawValue
         case .language(let language): language?.rawValue ?? "system"
         case .entryMethod(let method): method.rawValue
-        case .solveConfirmation(let ask): ask ? "prompt" : "auto_save"
+        case .solveConfirmation(.auto): "auto_save"
+        case .solveConfirmation(.ask): "prompt"
+        case .solveConfirmation(.clean): "minimal"
         case .display(let display): display.rawValue
         case .startDelay(let tenths): String(min(20, max(0, tenths)))
         case .inspectionVoice(let voice), .announcementVoice(let voice): voice.rawValue

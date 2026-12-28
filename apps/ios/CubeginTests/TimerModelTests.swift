@@ -1257,13 +1257,24 @@ struct TimerModelTests {
     }
 
     @Test
-    func swipeDirectionRequiresClearHorizontalTravel() {
+    func swipeDirectionRequiresClearTravelAlongOneAxis() {
         #expect(TimerSwipeDirection(translation: CGSize(width: -70, height: 20)) == .left)
         #expect(TimerSwipeDirection(translation: CGSize(width: 70, height: -20)) == .right)
         #expect(TimerSwipeDirection(translation: CGSize(width: 43, height: 0)) == nil)
         #expect(TimerSwipeDirection(translation: CGSize(width: 60, height: 50)) == nil)
-        #expect(TimerSwipeDirection(translation: CGSize(width: 0, height: -70)) == nil)
-        #expect(TimerSwipeDirection(translation: CGSize(width: 0, height: 70)) == nil)
+        #expect(TimerSwipeDirection(translation: CGSize(width: 0, height: -70)) == .up)
+        #expect(TimerSwipeDirection(translation: CGSize(width: 0, height: 70)) == .down)
+        #expect(TimerSwipeDirection(translation: CGSize(width: 0, height: -43)) == nil)
+        #expect(TimerSwipeDirection(translation: CGSize(width: 50, height: 60)) == nil)
+    }
+
+    @Test
+    func quickSwipeSurvivesHoldDeadlineButSettledPressCanCancel() {
+        let up = CGSize(width: 0, height: -90)
+        let quick = TimerTouchMovement.press.next(translation: up, isReady: true, canSwipe: true, keepsTimerPress: true)
+        #expect(quick == .committedSwipe)
+        #expect(quick.next(translation: up, isReady: true, canSwipe: false, keepsTimerPress: true) == .committedSwipe)
+        #expect(TimerTouchMovement.press.next(translation: up, isReady: true, canSwipe: false, keepsTimerPress: true) == .cancelZone)
     }
 
     @Test
@@ -1620,8 +1631,35 @@ struct TimerModelTests {
         #expect(SolveCelebration(solve: best, history: [solve("5/5", 20)])?.crownKind == .single)
     }
 
+    @Test func timerDeletionStepsThroughOnlyTheCurrentGroup() async throws {
+        try await withFixture { fixture in
+            let prior = Solve(seconds: 10, event: "333", scramble: "R", date: .distantPast, penalty: .plusTwo)
+            let other = Solve(seconds: 8, event: "222", scramble: "U")
+            try JSONEncoder().encode([other, prior]).write(to: fixture.legacyStorage)
+            fixture.defaults.set(SolveConfirmationMode.clean.rawValue, forKey: TimerModel.confirmationKey)
+            let model = fixture.model()
+            model.refresh()
+            try await waitForGeneration(model)
+            model.activateAccessibleTimer()
+            model.activateAccessibleTimer()
+            try await waitForGeneration(model)
+            #expect(model.unconfirmedSolve == nil)
+            let latest = try #require(model.lastSolve)
+            let scramble = model.scramble?.algorithm
+            model.deleteTimerSolve(latest.id)
+            #expect(model.lastSolve?.resultText == "12.000+")
+            #expect(model.takeAutomaticCelebration() == nil)
+            model.togglePenalty(.dnf)
+            #expect(model.lastSolve?.penalty == .dnf)
+            model.deleteTimerSolve(prior.id)
+            #expect(model.lastSolve == nil)
+            #expect(model.solves.map(\.id) == [other.id])
+            #expect(model.scramble?.algorithm == scramble)
+        }
+    }
+
     @Test func confirmationChangeUsesSettingsEvent() {
-        let event = ProductEvent.featureUsed(.settingChanged(from: .solveConfirmation(false), to: .solveConfirmation(true)))
+        let event = ProductEvent.featureUsed(.settingChanged(from: .solveConfirmation(.auto), to: .solveConfirmation(.ask)))
         #expect(event.name == "feature_used")
         #expect(event.fields == ["feature": "settings", "action": "change", "setting": "solve_confirmation",
                                  "previous_value": "auto_save", "setting_value": "prompt"])
@@ -1660,6 +1698,7 @@ struct TimerModelTests {
             model.activateAccessibleTimer()
             model.discardUnconfirmedSolve()
             try await waitForGeneration(model)
+            #expect(model.lastSolve?.id == pending.id)
             #expect(events == [.solveSaved(project: model.event, entryMethod: .timer)])
             #expect(model.solves.count == 1)
             #expect(model.takeAutomaticCelebration() == nil)
