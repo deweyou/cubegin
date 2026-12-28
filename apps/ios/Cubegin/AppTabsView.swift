@@ -3908,7 +3908,7 @@ private struct SyncSettingsView: View {
     private var iCloudSyncToggle: some View {
         let title = language.text("iCloud 同步", "iCloud Sync")
         let description = model.supportsResultsSync
-            ? language.text("跨设备同步成绩和设置。", "Sync results and settings across devices.")
+            ? language.text("跨设备同步成绩、PK 历史和设置。", "Sync results, match history, and settings across devices.")
             : language.text("跨设备同步常用设置。", "Sync preferences across devices.")
         return Toggle(isOn: trackedSetting(Binding(
             get: { model.cloudSyncEnabled },

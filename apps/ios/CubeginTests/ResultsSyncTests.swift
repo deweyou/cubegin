@@ -249,6 +249,86 @@ struct CloudKitResultsBatchWriterTests {
 
 struct ResultsSyncTests {
     @MainActor
+    @Test func matchHistoryFollowsResultsSyncToggleWithoutChangingSolves() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "matches-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let history = MatchHistoryStore(directory: directory.appending(path: "matches"))
+        let matches = SyntheticSyncServer()
+        let results = SyntheticSyncServer()
+        let model = TimerModel(storage: directory.appending(path: "solves.sqlite"), defaults: defaults,
+                               cloudTransport: results, matchTransport: matches, matchHistory: history)
+        model.setCloudSyncEnabled(false)
+        let round = try #require(MatchRecord.Round(scramble: "R", timers: [.stopped(.seconds(8)), .stopped(.seconds(9))]))
+        let match = MatchRecord(settings: MatchSettings(), rounds: [round])
+        try await history.save(match)
+        model.requestCloudSync()
+        #expect(try await matches.fetch().isEmpty)
+        model.setCloudSyncEnabled(true)
+        try await waitForSync(model) { if case .synced = $0 { true } else { false } }
+        #expect(try await matches.fetch().compactMap(\.match) == [match])
+        #expect(try await !results.fetch().contains { $0.id == match.id })
+        #expect(model.solves.isEmpty)
+        model.setCloudSyncEnabled(false)
+        try await history.delete(match.id)
+        model.requestCloudSync()
+        #expect(try await matches.fetch().compactMap(\.match) == [match])
+        model.setCloudSyncEnabled(true)
+        try await waitForSync(model) { if case .synced = $0 { true } else { false } }
+        #expect(try await matches.fetch().compactMap(\.match).isEmpty)
+        #expect(model.solves.isEmpty)
+    }
+
+    @Test func matchHistorySyncsExistingMatchesAndPermanentDeletions() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let phone = MatchHistoryStore(directory: root.appending(path: "phone"))
+        let pad = MatchHistoryStore(directory: root.appending(path: "pad"))
+        let server = SyntheticSyncServer()
+        let round = try #require(MatchRecord.Round(scramble: "R U", timers: [
+            .stopped(.seconds(12), penalty: .plusTwo), .stopped(.seconds(15), penalty: .dnf)
+        ]))
+        let settings = MatchSettings(format: .wins, event: "222", nicknames: [1: "PrivateName"])
+        let match = MatchRecord(settings: settings, rounds: [round])
+        let other = MatchRecord(settings: settings, rounds: [round, round])
+        try await phone.save(match)
+        try await pad.save(other)
+        try await phone.synchronize(with: server, account: "original")
+        try await pad.synchronize(with: server, account: "original")
+        try await phone.synchronize(with: server, account: "original")
+        let remote = try await server.fetch()
+        let json = try JSONEncoder().encode(remote)
+        #expect(!String(decoding: json, as: UTF8.self).contains("PrivateName"))
+        #expect(try JSONDecoder().decode([SyncRecord].self, from: json) == remote)
+        #expect(try await phone.load().records.count == 2)
+        #expect(try await pad.load().records.contains(match))
+        #expect(await server.batchSizes == [1, 1])
+
+        await server.setOnline(false)
+        try await pad.delete(match.id)
+        await #expect(throws: CloudSyncFailure.network) {
+            try await pad.synchronize(with: server, account: "original")
+        }
+        let reopened = MatchHistoryStore(directory: root.appending(path: "pad"))
+        try await reopened.save(match)
+        #expect(try await reopened.load().records == [other])
+        await server.setOnline(true)
+        await #expect(throws: CloudSyncFailure.accountChanged) {
+            try await reopened.synchronize(with: server, account: "other")
+        }
+        #expect(try await server.fetch().contains { $0.match == match })
+        try await reopened.synchronize(with: server, account: "original")
+        try await phone.synchronize(with: server, account: "original")
+        #expect(try await phone.load().records == [other])
+        let fresh = MatchHistoryStore(directory: root.appending(path: "fresh"))
+        try await fresh.synchronize(with: server, account: "original")
+        #expect(try await fresh.load().records == [other])
+        #expect(await server.batchSizes == [1, 1, 1])
+    }
+
+    @MainActor
     @Test func reportsProcessedUploadsOnlyForPendingChanges() async throws {
         let server = SyntheticSyncServer()
         var replica = ResultsSyncReplica(state: .init(replicaID: UUID()))

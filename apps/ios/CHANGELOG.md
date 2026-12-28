@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG_ZH.md)
 
+## 1.2.0
+
+- Race with friends on one device and share your match results.
+- Added relay and 3×3 Multi-Blind timing.
+- Choose whether to confirm each solve before saving.
+- Customize solve hints on the timer screen and preview voice alerts.
+- Improved DCTimer imports and fixed timing and sharing issues.
+- Added support for Traditional Chinese, Japanese, and Korean.
+
 ## 1.1.0
 
 - Share solve results and practice stats.

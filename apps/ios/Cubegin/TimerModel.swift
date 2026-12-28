@@ -578,6 +578,8 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     enum CloudSyncStatus {
         case idle, syncing, uploading(completed: Int, total: Int), synced, failed(CloudSyncFailure)
     }
+    @ObservationIgnored private let matchHistory: MatchHistoryStore
+    @ObservationIgnored private let matchTransport: (any ResultsCloudTransport)?
     @ObservationIgnored private let syncWorker: ResultsSyncWorker?
     var supportsResultsSync: Bool { syncWorker != nil }
     var supportsCloudSync: Bool { supportsResultsSync || SettingsSync.isAvailable }
@@ -752,6 +754,11 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
             let processed = editedKeys.filter { currentPreferences[$0] == preferences[$0] }
             defaults.set(editedPreferenceKeys.subtracting(processed).sorted(), forKey: Self.editedPreferenceKeysKey)
             restoreAssistPreferences(applied.preferences, comparedTo: preferences)
+            if let matchTransport {
+                try await matchHistory.synchronize(with: matchTransport, account: prepared.account)
+                try Task.checkCancellation()
+                guard cloudSyncEnabled else { return }
+            }
             let completedAt = Date()
             defaults.set(completedAt, forKey: Self.lastCloudSyncKey)
             lastSuccessfulCloudSync = completedAt
@@ -785,6 +792,8 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         storage: URL = URL.documentsDirectory.appending(path: "solves.sqlite"),
         defaults: UserDefaults = .standard,
         cloudTransport: (any ResultsCloudTransport)? = nil,
+        matchTransport: (any ResultsCloudTransport)? = nil,
+        matchHistory: MatchHistoryStore = .shared,
         now: @escaping () -> ContinuousClock.Instant = { .now },
         reminders: MultiBlindVoice = MultiBlindVoice(),
         loadInspectionPlayer: @escaping @MainActor (String) throws -> AVAudioPlayer? = TimerModel.bundledInspectionPlayer,
@@ -797,6 +806,8 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     ) {
         let persistence = ResultsPersistence(url: storage)
         self.resultsPersistence = persistence
+        self.matchHistory = matchHistory
+        self.matchTransport = matchTransport
         self.syncWorker = cloudTransport.map { ResultsSyncWorker(persistence: persistence, transport: $0) }
         self.defaults = defaults
         InspectionVoice.migrate(in: defaults)

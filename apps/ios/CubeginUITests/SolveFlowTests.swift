@@ -2439,6 +2439,25 @@ final class SolveFlowTests: XCTestCase {
         app.buttons["match.finish"].tap()
         XCTAssertTrue(records.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(records.count, 1)
+        func requestDeletion() {
+            records.firstMatch.swipeLeft()
+            let delete = app.buttons["match.history.delete"].firstMatch
+            XCTAssertTrue(delete.waitForExistence(timeout: 5))
+            captureScreen("History swipe")
+            delete.tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        }
+        requestDeletion()
+        captureScreen("History confirmation")
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(records.firstMatch.waitForExistence(timeout: 5))
+        requestDeletion()
+        app.alerts.buttons["删除"].tap()
+        XCTAssertTrue(app.staticTexts["暂无 PK 记录"].firstMatch.waitForExistence(timeout: 5))
+        app.terminate()
+        openSettings()
+        history.tap()
+        XCTAssertTrue(app.staticTexts["暂无 PK 记录"].firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor

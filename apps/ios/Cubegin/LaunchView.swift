@@ -24,6 +24,8 @@ struct LaunchRootView: View {
             if let timerModel {
                 AppTabsView(isActive: hasFinishedLaunch, model: timerModel)
                     .onAppear { timerIsReady = true }
+                    .onReceive(NotificationCenter.default.publisher(for: MatchHistoryStore.localChange)
+                        .receive(on: RunLoop.main)) { _ in timerModel.requestCloudSync() }
                     .disabled(!hasFinishedLaunch)
                     .accessibilityHidden(!hasFinishedLaunch)
             }
@@ -67,7 +69,8 @@ struct LaunchRootView: View {
     private func prepareTimer() {
         guard timerModel == nil else { return }
         timerModel = TimerModel(
-            storage: Self.resultsStorage, cloudTransport: CloudKitResultsTransport.configured()
+            storage: Self.resultsStorage, cloudTransport: CloudKitResultsTransport.configured(),
+            matchTransport: CloudKitResultsTransport.configuredMatches()
         )
     }
 

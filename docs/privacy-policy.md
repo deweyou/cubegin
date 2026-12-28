@@ -2,7 +2,7 @@
 
 ## 成绩和设置
 
-Cubegin 在设备上保存计时成绩、分组和打乱记录。从文件导入的 DCTimer 成绩也保存在设备上。计时和显示设置可通过你的 iCloud 账户在设备之间同步。支持 iCloud 成绩同步的版本也可同步成绩和分组。Cubegin 的诊断和使用统计不包含成绩明细、打乱内容或导入文件内容。
+Cubegin 在设备上保存计时成绩、分组和打乱记录。从文件导入的 DCTimer 成绩也保存在设备上。计时和显示设置可通过你的 iCloud 账户在设备之间同步。开启 iCloud 同步后，支持的版本还会同步成绩、分组和 PK 历史。PK 历史不保存临时昵称。Cubegin 的诊断和使用统计不包含成绩明细、打乱内容或导入文件内容。
 
 ## 可选的诊断和使用数据
 
@@ -32,7 +32,7 @@ Cubegin 为每次安装生成一个随机设备 ID，用于查找 Sentry 诊断�
 
 ## Results and settings
 
-Cubegin stores solve times, groups, and scrambles on your device. DCTimer results imported from a file are stored on your device as well. Timer and display settings can sync through your iCloud account. Builds with iCloud results sync can also sync results and groups. Diagnostic reports and usage analytics exclude solve details, scramble contents, and the contents of imported files.
+Cubegin stores solve times, groups, and scrambles on your device. DCTimer results imported from a file are stored on your device as well. Timer and display settings can sync through your iCloud account. When iCloud sync is on, supported versions also sync results, groups, and match history. Match history excludes temporary nicknames. Diagnostic reports and usage analytics exclude solve details, scramble contents, and the contents of imported files.
 
 ## Optional diagnostics and usage data
 
