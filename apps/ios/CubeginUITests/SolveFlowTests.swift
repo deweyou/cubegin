@@ -126,7 +126,7 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchEnvironment["CUBEGIN_UI_TEST_MULTI_SECONDS"] = "2731"
         app.launchArguments = ["-app.language", "zh-Hans", "-scramble.standard", "333mbf", "-scramble.mode", "standard",
-                               "-timer.entryMethod", "timer", "-timer.confirmSolve", "YES", "-timer.multiBlindCount", "9", "-timer.multiBlindVoiceEnabled", "NO",
+                               "-timer.entryMethod", "timer", "-timer.confirmSolve", "1", "-timer.multiBlindCount", "9", "-timer.multiBlindVoiceEnabled", "NO",
                                "-timer.wcaInspection", "YES", "-timer.startDelayTenths", "2"]
         app.launch()
         let button = app.buttons["timer.relay-scrambles"]
@@ -1178,7 +1178,7 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SHOW_TAB_LOADING"] = "1"
         app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
                                "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO", "-timer.startDelayTenths", "2",
-                               "-timer.confirmSolve", "NO"]
+                               "-timer.confirmSolve", "0"]
         app.launch()
 
         let elements = app.descendants(matching: .any)
@@ -4985,11 +4985,19 @@ final class SolveFlowTests: XCTestCase {
         let ask = app.buttons["confirmation.ask"]
         XCTAssertTrue(auto.waitForExistence(timeout: 5))
         XCTAssertTrue(ask.exists)
-        XCTAssertEqual(auto.frame.minY, ask.frame.minY, accuracy: 1)
-        XCTAssertEqual(auto.frame.width, ask.frame.width, accuracy: 1)
-        XCTAssertLessThan(auto.frame.maxX, ask.frame.minX)
-        let original = auto.isSelected ? auto : ask
-        XCTAssertNotEqual(auto.isSelected, ask.isSelected)
+        let clean = app.buttons["confirmation.clean"]
+        XCTAssertTrue(clean.exists)
+        XCTAssertLessThan(auto.frame.maxY, ask.frame.minY)
+        XCTAssertLessThan(ask.frame.maxY, clean.frame.minY)
+        for row in [ask, clean] {
+            XCTAssertEqual(row.frame.minX, auto.frame.minX, accuracy: 1)
+            XCTAssertEqual(row.frame.width, auto.frame.width, accuracy: 1)
+        }
+        let original = clean.isSelected ? clean : (auto.isSelected ? auto : ask)
+        clean.tap()
+        XCTAssertTrue(clean.isSelected)
+        captureScreen("Minimal selected")
+        XCTAssertFalse(auto.isSelected || ask.isSelected)
         auto.tap()
         XCTAssertTrue(auto.isSelected)
         XCTAssertFalse(ask.isSelected)
@@ -5011,6 +5019,66 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testMinimalTimerResultPanel() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
+                               "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO",
+                               "-timer.confirmSolve", "2", "-timer.swipe.up", "resultPanel", "-timer.swipe.down", "deleteLastSolve"]
+        app.launch()
+        let readout = app.descendants(matching: .any)["timer.readout"]
+        let hints = app.buttons["timer.formula-hints"]
+        func finish() {
+            XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            let touch = timerTouchTarget(readout)
+            touch.press(forDuration: 0.55)
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+            touch.tap()
+            XCTAssertTrue(hints.wait(for: \.isHittable, toEqual: true, timeout: 20))
+            XCTAssertFalse(app.buttons["Delete this solve"].exists)
+            XCTAssertFalse(app.buttons["Confirm"].exists)
+        }
+        func swipe(_ offset: CGFloat) {
+            let touch = timerTouchTarget(readout)
+            touch.press(forDuration: 0.01, thenDragTo: touch.withOffset(CGVector(dx: 0, dy: offset)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        func expectReadout(_ value: String) {
+            let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: readout)
+            XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed)
+        }
+        func confirmDeletion() {
+            let alert = app.alerts["Delete this solve?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.buttons["Delete"].tap()
+        }
+        finish()
+        captureScreen("Minimal timer")
+        swipe(-110)
+        XCTAssertTrue(app.buttons["+2"].waitForExistence(timeout: 5))
+        captureScreen("Saved result panel")
+        app.buttons["+2"].tap()
+        XCTAssertTrue(app.buttons["+2"].waitForNonExistence(timeout: 5))
+        let first = try XCTUnwrap(readout.value as? String)
+        XCTAssertTrue(first.hasSuffix("+"))
+        finish()
+        swipe(110)
+        confirmDeletion()
+        expectReadout(first)
+        swipe(-110)
+        XCTAssertTrue(app.buttons["DNF"].waitForExistence(timeout: 5))
+        app.buttons["DNF"].tap()
+        expectReadout("DNF")
+        swipe(-110)
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+        app.buttons["Delete"].tap()
+        confirmDeletion()
+        expectReadout("0.000")
+    }
+
+    @MainActor
     func testConfirmSolveBeforeSaving() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -5018,7 +5086,7 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333",
                                "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO",
-                               "-timer.confirmSolve", "YES"]
+                               "-timer.confirmSolve", "1"]
         app.launch()
         let hints = app.buttons["timer.formula-hints"]
         let readout = app.descendants(matching: .any)["timer.readout"]
@@ -5061,7 +5129,7 @@ final class SolveFlowTests: XCTestCase {
         app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
         app.launchArguments = ["-app.language", "en", "-scramble.mode", "standard", "-scramble.standard", "333",
                                "-timer.entryMethod", "timer", "-timer.startDelayTenths", "0", "-timer.wcaInspection", "NO",
-                               "-timer.confirmSolve", "NO"]
+                               "-timer.confirmSolve", "0"]
         app.launch()
 
         let hints = app.buttons["timer.formula-hints"]
@@ -5218,6 +5286,9 @@ final class SolveFlowTests: XCTestCase {
         add(timerSettings)
         select("Enter result manually", for: "left")
         select("Generate new scramble", for: "right")
+        select("Open result panel", for: "up")
+        select("Delete last result", for: "down")
+        captureScreen("Timer gesture shortcuts")
 
         app.terminate()
         app.launch()
@@ -5256,6 +5327,8 @@ final class SolveFlowTests: XCTestCase {
 
         openGestures()
         select("None", for: "right")
+        select("None", for: "up")
+        select("None", for: "down")
         app.tabBars.buttons["Home"].tap()
         let unchangedScramble = scramble.label
         swipe(to: right)

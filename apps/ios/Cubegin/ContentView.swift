@@ -27,7 +27,7 @@ struct ContentView: View {
     @AppStorage(TimerModel.startDelayKey) private var startDelayTenths = TimerModel.defaultStartDelayTenths
     @AppStorage(TimerModel.displayKey) private var displayDuringSolve = TimerDisplay.realtime
     @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
-    @AppStorage(TimerModel.confirmationKey) private var confirmSolve = false
+    @AppStorage(TimerModel.confirmationKey) private var confirmationMode = SolveConfirmationMode.auto
     @AppStorage(TimerModel.hapticsKey) private var usesTimerHaptics = true
     @FocusState private var hasTimerKeyboardFocus: Bool
     @State private var idlePageFrame: CGRect?
@@ -56,6 +56,7 @@ struct ContentView: View {
     @State private var showsProjectList = false
     @State private var assistScramble: AssistScramble?
     @State private var timerTouchResumesAt: ContinuousClock.Instant?
+    @State private var panelSolve: Solve?
     @State private var solveToDelete: Solve?
     @State private var solveToShare: Solve?
     @State private var manualContext: ManualSolveContext?
@@ -98,7 +99,7 @@ struct ContentView: View {
     }
     private var canUseTimerInput: Bool { isTimerActive && !hasTimerOverlay }
     private var hasTimerOverlay: Bool {
-        showsProjectList || showsRelayScrambles || assistScramble != nil || solveToDelete != nil
+        showsProjectList || showsRelayScrambles || assistScramble != nil || solveToDelete != nil || panelSolve != nil
             || manualContext != nil || solveToShare != nil || model.unconfirmedSolve != nil
     }
     private var canUseTimerTouch: Bool {
@@ -246,6 +247,10 @@ struct ContentView: View {
                 RelayScrambleSheet(batch: batch, attempts: attempts)
             }
         }
+        .fullScreenCover(item: $panelSolve, onDismiss: resumeTimerInput) { solve in
+            SolveConfirmation(model: model, solve: solve, language: language, closeSaved: { panelSolve = nil })
+                .presentationBackground(.clear)
+        }
         .sheet(item: $solveToShare, onDismiss: resumeTimerInput) { solve in
             SolveSharePresentation(solve: solve, resultsPersistence: model.resultsPersistence)
         }
@@ -296,7 +301,7 @@ struct ContentView: View {
         ), presenting: solveToDelete) { solve in
             Button(language.text("取消", "Cancel"), role: .cancel) {}
             Button(language.text("删除", "Delete"), role: .destructive) {
-                model.deleteSolve(solve.id)
+                model.deleteTimerSolve(solve.id)
             }
         }
         .task(id: isPreparingScramble) {
@@ -606,7 +611,7 @@ struct ContentView: View {
                 timerTouchSurface(cancelZoneTop: cancelZoneTop, allowsScrambleSwipes: false)
                 timerNumber(fontSize: timerFontSize, height: numberHeight)
                     .position(x: size.width / 2, y: readoutY)
-                if !showsTimingLayout && model.lastSolve != nil {
+                if showsSolveControls {
                     postSolveControls
                         .position(x: size.width / 2,
                                   y: readoutY + numberHeight / 2 + 8 + compactControlSize / 2)
@@ -767,7 +772,7 @@ struct ContentView: View {
         let summaryWidth = min(144, footerWidth * 0.46)
         let diagramWidth = footerWidth - summaryWidth
         let footerInset = diagramBottomPadding + sharePromptClearance
-        let diagramClearance: CGFloat = model.lastSolve == nil ? 68 : max(68, 14 + compactControlSize + footerInset + 8)
+        let diagramClearance: CGFloat = !showsSolveControls ? 68 : max(68, 14 + compactControlSize + footerInset + 8)
         let diagramHeight = max(0, min(180, height / 2 - timerNumberHeight / 2 - diagramClearance))
 
         let diagramAspectRatio = CGFloat(model.scramble?.diagramAspectRatio ?? (4.0 / 3))
@@ -963,7 +968,8 @@ struct ContentView: View {
         guard canUseTimerTouch, model.allowsIdleActions else { return }
         switch direction.action() {
         case .none: break
-        case .deleteLastSolve: solveToDelete = model.groupSolves.min(by: Solve.newestFirst)
+        case .resultPanel: panelSolve = model.lastSolve ?? model.latestGroupSolve
+        case .deleteLastSolve: solveToDelete = model.lastSolve ?? model.latestGroupSolve
         case .newScramble: model.refresh(.manual)
         case .manualEntry: openManualEntry()
         }
@@ -1255,7 +1261,8 @@ struct ContentView: View {
     }
 
     private var showsSolveControls: Bool {
-        !showsTimingLayout && model.lastSolve != nil && (!confirmSolve || entryMethod == .manual)
+        !showsTimingLayout && model.lastSolve != nil && (confirmationMode == .auto
+            || (confirmationMode == .ask && entryMethod == .manual))
     }
 
     private var postSolveControls: some View {
@@ -1886,7 +1893,7 @@ private struct TimerTouchSurface: UIViewRepresentable {
             }
             self.initialPoint = nil
             state = .recognized
-            if movement == .swipe {
+            if movement == .swipe || movement == .committedSwipe {
                 let translation = CGSize(width: point.x - initialPoint.x, height: point.y - initialPoint.y)
                 if let direction = TimerSwipeDirection(translation: translation) {
                     if zone == .timer { callbacks?.onCancel() }
@@ -1911,8 +1918,8 @@ private struct TimerTouchSurface: UIViewRepresentable {
                 break
             case .cancelZone:
                 updateCancelZone(at: point, callbacks: callbacks)
-            case .swipe:
-                guard previousMovement != .swipe else { return }
+            case .swipe, .committedSwipe:
+                guard previousMovement == .press else { return }
                 if zone == .controls { callbacks.onCancel() }
                 if zone != .timer, state == .possible { state = .began }
             case .failed:

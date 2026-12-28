@@ -3437,7 +3437,7 @@ private struct SettingsView: View {
     @AppStorage(TimerModel.startDelayKey) private var startDelayTenths = TimerModel.defaultStartDelayTenths
     @AppStorage(TimerModel.displayKey) private var timerDisplay = TimerDisplay.realtime
     @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
-    @AppStorage(TimerModel.confirmationKey) private var confirmSolve = false
+    @AppStorage(TimerModel.confirmationKey) private var confirmationMode = SolveConfirmationMode.auto
     @AppStorage(TimerModel.hapticsKey) private var usesTimerHaptics = true
     @AppStorage(ResultExtremes.includeDNFPreferenceKey) private var includesDNFInWorst = ResultExtremes.defaultIncludesDNF
     @Environment(\.locale) private var locale
@@ -3586,7 +3586,7 @@ private struct SettingsView: View {
                             path.append(.confirmation)
                         } label: {
                             settingsLinkLabel(language.text("成绩确认方式", "Result confirmation"),
-                                              detail: language.confirmationTitle(ask: confirmSolve),
+                                              detail: confirmationMode.title(in: language),
                                               notice: .solveConfirmation)
                         }
                         .buttonStyle(.plain)
@@ -3707,8 +3707,8 @@ private struct SettingsView: View {
                 case .gestures: TimerGestureSettingsView()
                 case .assist: InlineAssistSettings()
                 case .confirmation:
-                    SolveConfirmationSettingsView(confirmSolve: trackedSetting(
-                        SettingsSync.binding($confirmSolve, key: TimerModel.confirmationKey) { $0 },
+                    SolveConfirmationSettingsView(mode: trackedSetting(
+                        SettingsSync.binding($confirmationMode, key: TimerModel.confirmationKey) { $0.rawValue },
                         as: FeatureSettingValue.solveConfirmation
                     ))
                     .onAppear { FeatureNotices.shared.markOpened(.solveConfirmation) }
@@ -4178,24 +4178,19 @@ private struct TimerVoiceSettingsView: View {
     }
 }
 
-private extension AppLanguage {
-    func confirmationTitle(ask: Bool) -> String {
-        ask ? text("弹窗确认", "Ask to save") : text("自动保存", "Auto-save")
-    }
-}
-
 private struct SolveConfirmationSettingsView: View {
-    @Binding var confirmSolve: Bool
+    @Binding var mode: SolveConfirmationMode
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 12) {
-                option(ask: false)
-                option(ask: true)
+            VStack(spacing: 12) {
+                option(.auto)
+                option(.ask)
+                option(.clean)
             }
-            .frame(maxWidth: 820)
+            .frame(maxWidth: 564)
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
@@ -4206,43 +4201,51 @@ private struct SolveConfirmationSettingsView: View {
         .toolbar(.visible, for: .navigationBar)
     }
 
-    private func option(ask: Bool) -> some View {
-        let selected = confirmSolve == ask
+    private func option(_ choice: SolveConfirmationMode) -> some View {
+        let selected = mode == choice
+        let ask = choice == .ask
         let shape = RoundedRectangle(cornerRadius: 20)
         return Button {
-            confirmSolve = ask
+            mode = choice
         } label: {
-            VStack(spacing: 12) {
+            HStack(spacing: 16) {
                 Color.clear
                     .aspectRatio(402.0 / 360, contentMode: .fit)
                     .overlay {
-                        // The 402 pt capture centers the dialog 15 pt below the screen midpoint.
-                        Image(ask ? "SolveConfirmation-\(language.rawValue)" : "SolveAutoSave")
-                            .resizable()
-                            .scaledToFill()
-                            .visualEffect { content, proxy in
-                                content.offset(y: -proxy.size.width * 15 / 402)
+                        if choice == .clean {
+                            GeometryReader { proxy in
+                                Text(TimerModel.timerReadout(12.345, fontSize: proxy.size.width * 0.24, showsPlus: false))
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background { AppBackground().opacity(0.5) }
                             }
-                            .scaleEffect(ask ? 1 : 1.23)
                             .accessibilityHidden(true)
+                        } else {
+                            // The 402 pt capture centers the dialog 15 pt below the screen midpoint.
+                            Image(ask ? "SolveConfirmation-\(language.rawValue)" : "SolveAutoSave")
+                                .resizable()
+                                .scaledToFill()
+                                .visualEffect { content, proxy in
+                                    content.offset(y: -proxy.size.width * 15 / 402)
+                                }
+                                .scaleEffect(ask ? 1 : 1.23)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                HStack(spacing: 6) {
-                    Text(language.confirmationTitle(ask: ask))
-                        .font(.subheadline.weight(.semibold))
-                        .minimumScaleFactor(0.85)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.5))
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, 6)
+                    .frame(width: 144)
+                Text(choice.title(in: language))
+                    .font(.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.5))
+                    .accessibilityHidden(true)
             }
             .padding(8)
-            .padding(.bottom, 6)
+            .padding(.trailing, 8)
             .background { cardSurface(shape) }
             .overlay { shape.strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2) }
             .contentShape(shape)
@@ -4250,7 +4253,7 @@ private struct SolveConfirmationSettingsView: View {
         .buttonStyle(.plain)
         .frame(minWidth: 0, maxWidth: .infinity)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(ask ? "confirmation.ask" : "confirmation.auto")
+        .accessibilityIdentifier("confirmation.\(choice)")
     }
 }
 
@@ -4703,10 +4706,29 @@ private struct SolveRangeSelection: UIViewRepresentable {
     }
 }
 
-private struct SolveConfirmation: View {
+struct SolveConfirmation: View {
     let model: TimerModel
     let solve: Solve
     let language: AppLanguage
+    var closeSaved: (() -> Void)?
+    @State private var confirmsDeletion = false
+
+    private func penaltyButton(_ title: String, _ penalty: SolvePenalty) -> some View {
+        let selected = closeSaved != nil && solve.penalty == penalty
+        return Button {
+            if let closeSaved {
+                model.togglePenalty(penalty, for: solve.id)
+                closeSaved()
+            } else {
+                model.confirmSolve(penalty: penalty)
+            }
+        } label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(selected ? .orange : .accentColor)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -4716,6 +4738,13 @@ private struct SolveConfirmation: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.24), ignoresSafeAreaEdges: .all)
+        .alert(language.text("确定删除这条成绩吗？", "Delete this solve?"), isPresented: $confirmsDeletion) {
+            Button(language.text("取消", "Cancel"), role: .cancel) {}
+            Button(language.text("删除", "Delete"), role: .destructive) {
+                model.deleteTimerSolve(solve.id)
+                closeSaved?()
+            }
+        }
     }
 
     private var card: some View {
@@ -4723,26 +4752,27 @@ private struct SolveConfirmation: View {
             Text(language.text("本次成绩", "Result"))
                 .font(.headline)
                 .foregroundStyle(.secondary)
-            Text(solve.penalty == .dnf ? "DNF (\(TimerModel.format(solve.seconds)))" : solve.resultText)
+            Text(solve.penalty == .dnf && solve.multiBlind == nil ? "DNF (\(TimerModel.format(solve.seconds)))" : solve.resultText)
                 .font(.system(size: 48, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.45)
                 .padding(.bottom, 6)
-            HStack(spacing: 12) {
-                Button { model.confirmSolve(penalty: .plusTwo) } label: {
-                    Text("+2").frame(maxWidth: .infinity)
-                }
-                Button { model.confirmSolve(penalty: .dnf) } label: {
-                    Text("DNF").frame(maxWidth: .infinity)
+            if closeSaved == nil || solve.allowsPenaltyChange {
+                HStack(spacing: 12) {
+                    penaltyButton("+2", .plusTwo)
+                    penaltyButton("DNF", .dnf)
                 }
             }
-            .buttonStyle(.bordered)
-            Button { model.confirmSolve(penalty: solve.penalty) } label: {
+            Button {
+                if let closeSaved { closeSaved() } else { model.confirmSolve(penalty: solve.penalty) }
+            } label: {
                 Text(language.text("确定", "Confirm")).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            Button(language.text("删除", "Delete"), role: .destructive) { model.discardUnconfirmedSolve() }
-                .frame(minHeight: 44)
+            Button(language.text("删除", "Delete"), role: .destructive) {
+                if closeSaved != nil { confirmsDeletion = true } else { model.discardUnconfirmedSolve() }
+            }
+            .frame(minHeight: 44)
         }
         .controlSize(.large)
         .padding(.horizontal, 22)

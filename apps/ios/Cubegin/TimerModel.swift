@@ -136,22 +136,37 @@ enum SolveEntryMethod: String, CaseIterable {
 }
 
 enum TimerTouchMovement {
-    case press, cancelZone, swipe, failed
+    case press, cancelZone, swipe, committedSwipe, failed
 
     func next(translation: CGSize, isReady: Bool, canSwipe: Bool, keepsTimerPress: Bool) -> Self {
         let horizontal = abs(translation.width)
         let vertical = abs(translation.height)
         guard self == .press || (self == .swipe && keepsTimerPress),
               hypot(horizontal, vertical) > 10 else { return self }
-        if isReady, -translation.height > horizontal { return .cancelZone }
+        // A quick swipe may cross the hold deadline before the finger lifts.
+        if canSwipe, TimerSwipeDirection(translation: translation) != nil { return .committedSwipe }
+        if isReady, !canSwipe, -translation.height > horizontal { return .cancelZone }
         guard self == .press else { return self }
-        if canSwipe, horizontal > vertical { return .swipe }
+        if canSwipe { return .swipe }
         return isReady ? self : .failed
     }
 }
 
+// The original Boolean preference maps to 0 (auto) and 1 (ask).
+enum SolveConfirmationMode: Int {
+    case auto = 0, ask = 1, clean = 2
+
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .auto: language.text("自动保存", "Auto-save")
+        case .ask: language.text("弹窗确认", "Ask to save")
+        case .clean: language.text("纯净模式", "Minimal")
+        }
+    }
+}
+
 enum TimerSwipeDirection: String, CaseIterable {
-    case left, right
+    case left, right, up, down
 
     var preferenceKey: String { "timer.swipe.\(rawValue)" }
 
@@ -165,23 +180,31 @@ enum TimerSwipeDirection: String, CaseIterable {
         switch self {
         case .left: language.text("向左轻扫", "Swipe left")
         case .right: language.text("向右轻扫", "Swipe right")
+        case .up: language.text("向上轻扫", "Swipe up")
+        case .down: language.text("向下轻扫", "Swipe down")
         }
     }
 
     init?(translation: CGSize) {
         let horizontal = abs(translation.width)
         let vertical = abs(translation.height)
-        guard horizontal >= 44, horizontal > 1.5 * vertical else { return nil }
-        self = translation.width < 0 ? .left : .right
+        if horizontal >= 44, horizontal > 1.5 * vertical {
+            self = translation.width < 0 ? .left : .right
+        } else if vertical >= 44, vertical > 1.5 * horizontal {
+            self = translation.height < 0 ? .up : .down
+        } else {
+            return nil
+        }
     }
 }
 
 enum TimerSwipeAction: String, CaseIterable {
-    case none, deleteLastSolve, newScramble, manualEntry
+    case none, resultPanel, deleteLastSolve, newScramble, manualEntry
 
     func title(in language: AppLanguage) -> String {
         switch self {
         case .none: language.text("无", "None")
+        case .resultPanel: language.text("打开成绩面板", "Open result panel")
         case .deleteLastSolve: language.text("删除上一次成绩", "Delete last result")
         case .newScramble: language.text("生成新打乱", "Generate new scramble")
         case .manualEntry: language.text("手动输入成绩", "Enter result manually")
@@ -222,6 +245,9 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     static let trainingInspectionKey = "timer.trainingInspection"
     static let inspectionVoiceKey = "timer.inspectionVoice"
 
+    private var asksToSave: Bool {
+        defaults.integer(forKey: Self.confirmationKey) == SolveConfirmationMode.ask.rawValue
+    }
     private var usesManualEntry: Bool { defaults.string(forKey: Self.entryMethodKey) == SolveEntryMethod.manual.rawValue }
 
     var usesInspection: Bool {
@@ -518,8 +544,12 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         }
     }
     var lastSolve: Solve? {
-        guard let solve = solves.first, solve.id == lastSolveID else { return nil }
-        return solve
+        guard let lastSolveID else { return nil }
+        return solves.first { $0.id == lastSolveID }
+    }
+
+    var latestGroupSolve: Solve? {
+        groupSolves.min(by: Solve.newestFirst)
     }
 
     func canPerformPostSolveAction(for solveID: Solve.ID) -> Bool {
@@ -553,7 +583,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         }
         let history = groupSolves.filter { $0.id != solve.id }.sorted(by: Solve.newestFirst)
         // A DNF can still complete a record average. Keep the confirmation flow quiet in that case.
-        if solve.penalty == .dnf, defaults.bool(forKey: Self.confirmationKey) {
+        if solve.penalty == .dnf, asksToSave {
             lastSolveCelebration = nil
             return
         }
@@ -1278,7 +1308,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         }
         let solve = Solve(seconds: seconds, event: event, scramble: relayScrambles == nil ? scramble?.algorithm ?? "" : "",
                           penalty: inspectionPenalty, groupID: currentGroup?.id)
-        if defaults.bool(forKey: Self.confirmationKey) {
+        if asksToSave {
             busy = true
             unconfirmedSolve = solve
         } else {
@@ -1295,6 +1325,7 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
     func discardUnconfirmedSolve() {
         guard unconfirmedSolve != nil else { return }
         unconfirmedSolve = nil
+        showPreviousSolve()
         refresh(.afterSolve)
     }
 
@@ -1415,6 +1446,19 @@ private final class InspectionAudioDelegate: NSObject, AVAudioPlayerDelegate {
         lastSolveWasSaved = saved
         solves.insert(solve, at: 0)
         refresh(.afterSolve)
+    }
+
+    func deleteTimerSolve(_ id: Solve.ID) {
+        guard deleteSolve(id) else { return }
+        showPreviousSolve()
+    }
+
+    private func showPreviousSolve() {
+        // Browsing earlier results must not replay a record celebration.
+        lastSolveID = latestGroupSolve?.id
+        lastSolveWasSaved = lastSolveID != nil
+        celebratedSolveID = lastSolveID
+        lastSavedTimedSolveID = nil
     }
 
     func togglePenalty(_ penalty: SolvePenalty) {
