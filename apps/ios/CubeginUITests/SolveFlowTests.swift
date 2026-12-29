@@ -1690,6 +1690,166 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSyncedPaletteWaitsUntilLeavingTimer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_PALETTE_SYNC"] = "1"
+        app.launchArguments = ["-app.language", "zh-Hans"]
+        app.launch()
+        let sync = app.buttons["test.palette-sync"]
+        XCTAssertTrue(sync.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        XCTAssertEqual(sync.value as? String, "blue")
+        sync.tap()
+        sync.tap()
+        XCTAssertEqual(sync.value as? String, "blue")
+        captureScreen("Timer pending palette")
+        app.buttons.matching(identifier: "设置").firstMatch.tap()
+        let entry = app.buttons["settings.appearance"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        XCTAssertEqual(entry.value as? String, "樱花粉")
+        sync.tap()
+        XCTAssertEqual(entry.value as? String, "薄荷绿")
+        entry.tap()
+        app.buttons["appearance.orange"].tap()
+        app.buttons.matching(identifier: "首页").firstMatch.tap()
+        XCTAssertEqual(sync.value as? String, "orange")
+        sync.tap()
+        XCTAssertEqual(sync.value as? String, "orange")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(sync.waitForExistence(timeout: 20))
+        XCTAssertEqual(sync.value as? String, "mint")
+    }
+
+    @MainActor
+    func testPickerTintAfterChangingPalette() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let session = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = session
+        app.launchArguments = ["-app.language", "zh-Hans", "-cubegin-show-settings"]
+        app.launch()
+        let entry = app.buttons["settings.appearance"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        entry.tap()
+        app.buttons["appearance.lavender"].tap()
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        func checkValues() throws {
+            let reference = try valueColor(app.buttons["settings.timer.confirmation"])
+            for id in ["settings.theme", "settings.language"] {
+                let actual = try valueColor(app.buttons[id])
+                for channel in 0..<3 {
+                    XCTAssertEqual(actual[channel], reference[channel], accuracy: 12, id)
+                }
+            }
+        }
+        try checkValues()
+        captureScreen("initial")
+        for color in ["blue", "mint", "orange", "mono"] {
+            entry.tap()
+            let option = app.buttons["appearance." + color]
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            if !option.isHittable { app.swipeUp() }
+            let optionName = option.label
+            XCTAssertFalse(optionName.isEmpty)
+            option.tap()
+            XCTAssertTrue(option.isSelected)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertEqual(entry.value as? String, optionName)
+            captureScreen(color)
+            try checkValues()
+        }
+        app.buttons.matching(identifier: "成绩").firstMatch.tap()
+        XCTAssertTrue(app.buttons["results.view"].waitForExistence(timeout: 8))
+        captureScreen("results")
+    }
+
+    // Sample the strongest text pixel on the value side, away from row separators.
+    @MainActor
+    private func valueColor(_ picker: XCUIElement) throws -> SIMD3<Double> {
+        let image = try XCTUnwrap(picker.screenshot().image.cgImage)
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        func rgb(_ x: Int, _ y: Int) -> SIMD3<Double> {
+            let i = 4 * (y * image.width + x)
+            return SIMD3(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]))
+        }
+        let background = rgb(image.width / 2, image.height / 4).sum()
+        var text = rgb(image.width / 2, image.height / 4)
+        for y in (image.height / 4)..<(3 * image.height / 4) {
+            for x in (image.width / 2)..<image.width {
+                let sample = rgb(x, y)
+                if abs(sample.sum() - background) > abs(text.sum() - background) { text = sample }
+            }
+        }
+        return text
+    }
+
+    @MainActor
+    func testAppColors() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-cubegin-show-settings"]
+        app.launch()
+        let entry = app.buttons["settings.appearance"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        entry.tap()
+        let mint = app.buttons["appearance.mint"]
+        XCTAssertTrue(mint.waitForExistence(timeout: 5))
+        mint.tap()
+        XCTAssertTrue(mint.isSelected)
+        let preview = app.descendants(matching: .any)["appearance.preview"].firstMatch
+        XCTAssertTrue(preview.exists)
+        XCTAssertLessThan(preview.frame.maxY, mint.frame.minY)
+        XCTAssertGreaterThan(mint.frame.midY, app.frame.midY)
+        let mono = app.buttons["appearance.mono"]
+        XCTAssertEqual(mono.frame.midY, mint.frame.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(mono.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(mono.frame.height, 44)
+        XCTAssertEqual(mono.label, "黑白")
+        captureScreen("Mint")
+        for removed in ["appearance.custom", "appearance.auto", "appearance.reset"] {
+            XCTAssertFalse(app.buttons[removed].exists)
+        }
+        app.buttons["appearance.lavender"].tap()
+        captureScreen("Presets")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-cubegin-show-settings" }
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launch()
+        let results = app.buttons.matching(identifier: "成绩").firstMatch
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        captureScreen("Themed timer")
+        results.tap()
+        XCTAssertTrue(app.buttons["results.view"].waitForExistence(timeout: 8))
+        captureScreen("Themed results")
+        app.buttons.matching(identifier: "设置").firstMatch.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 20))
+        entry.tap()
+        let lavender = app.buttons["appearance.lavender"]
+        XCTAssertTrue(lavender.waitForExistence(timeout: 5))
+        XCTAssertTrue(lavender.isSelected)
+        let blue = app.buttons["appearance.blue"]
+        blue.tap()
+        XCTAssertTrue(blue.isSelected)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(blue.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        captureScreen("Wide")
+    }
+
+    @MainActor
     func testPuzzleColors() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -5354,6 +5514,56 @@ final class SolveFlowTests: XCTestCase {
         touch.tap()
         XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
         XCTAssertEqual(summary.value as? String, "2 / 2")
+    }
+
+    @MainActor
+    func testThemedGroupActions() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        let session = UUID().uuidString
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = session
+        app.launchEnvironment["CUBEGIN_UI_TEST_LONG_SOLVE"] = "1"
+        app.launchArguments = ["-app.language", "en", "-app.palette." + session, "mint",
+                               "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let results = app.buttons.matching(identifier: "Results").firstMatch
+        XCTAssertTrue(results.waitForExistence(timeout: 20))
+        results.tap()
+        let group = app.buttons.matching(NSPredicate(format: "label == %@", "Group")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 8))
+        group.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label == %@", "Default")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        captureScreen("Group handle")
+        row.swipeLeft()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        captureScreen("Group edit")
+    }
+
+    @MainActor
+    func testPresetColorsKeepPressFeedback() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        for palette in ["pink", "mint"] {
+            let app = XCUIApplication()
+            let session = UUID().uuidString
+            app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = session
+            app.launchArguments = ["-app.language", "en", "-app.palette." + session, palette,
+                                   "-timer.startDelayTenths", "15",
+                                   "-timer.entryMethod", "timer", "-timer.wcaInspection", "NO",
+                                   "-scramble.mode", "standard", "-scramble.standard", "333"]
+            app.launch()
+            let readout = app.descendants(matching: .any)["timer.readout"].firstMatch
+            XCTAssertTrue(app.buttons["timer.formula-hints"].wait(for: \.isHittable, toEqual: true, timeout: 20))
+            captureScreen("Preset idle " + palette)
+            let touch = timerTouchTarget(readout)
+            touch.press(forDuration: 2.8)
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Stop timer", timeout: 5))
+            touch.tap()
+            XCTAssertTrue(readout.wait(for: \.label, toEqual: "Start timer", timeout: 5))
+            app.terminate()
+        }
     }
 
     @MainActor

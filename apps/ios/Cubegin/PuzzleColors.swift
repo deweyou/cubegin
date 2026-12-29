@@ -54,12 +54,7 @@ private func perceptualColor(_ rgb: Int) -> SIMD3<Double> {
         return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
     let red = linear(rgb >> 16), green = linear(rgb >> 8), blue = linear(rgb)
-    let l = cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue)
-    let m = cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue)
-    let s = cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue)
-    return SIMD3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-                 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-                 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    return okLab(linearRed: red, green: green, blue: blue)
 }
 
 struct PuzzlePalette: Equatable {
@@ -292,7 +287,7 @@ private struct PuzzleColorEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(language.text("完成", "Done")) {
-                        if draft != original { SettingsSync.savePalette(draft) }
+                        SettingsSync.savePalette(draft, replacing: original)
                         dismiss()
                     }
                     .disabled(conflict?.blocksSave == true)

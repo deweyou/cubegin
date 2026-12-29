@@ -164,7 +164,7 @@ struct RelayProjectList: View {
                         }
                         emptyTitle
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
                 }
@@ -381,7 +381,7 @@ private struct RelayRangePicker: View {
                 } label: {
                     Image("Event-\(size * 111)")
                         .resizable().scaledToFit().frame(width: 28, height: 28)
-                        .foregroundStyle(selected ? Color.primary : Color.secondary.opacity(0.7))
+                        .foregroundStyle(selected ? .appPrimary : .appSecondary)
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .contentShape(Rectangle())
                 }
@@ -567,10 +567,10 @@ struct RelayScrambleButton: View {
                         Text(title).font(.body.weight(.medium))
                         Spacer(minLength: 4)
                         Text(language.text("%@ 条", "%@", "\(expandedCount)"))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 18)
@@ -695,7 +695,7 @@ struct RelayScrambleSheet: View {
                         }
                         Text("\(index + 1) / \(batch.count)")
                             .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                     }
                     if let algorithm {
                         formula(algorithm, width: metrics.textWidth, isMegaminx: isMegaminx)

@@ -6,6 +6,7 @@ struct LaunchRootView: View {
     @Environment(\.locale) private var locale
     @State private var timerModel: TimerModel?
     @State private var timerIsReady = false
+    @State private var hasStartedReveal = false
     @State private var showsSharingPrompt = false
 
     private var language: AppLanguage { locale.appLanguage }
@@ -22,7 +23,7 @@ struct LaunchRootView: View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             if let timerModel {
-                AppTabsView(isActive: hasFinishedLaunch, model: timerModel)
+                AppTabsView(isActive: hasFinishedLaunch, timerIsVisible: hasStartedReveal || hasFinishedLaunch, model: timerModel)
                     .onAppear { timerIsReady = true }
                     .onReceive(NotificationCenter.default.publisher(for: MatchHistoryStore.localChange)
                         .receive(on: RunLoop.main)) { _ in timerModel.requestCloudSync() }
@@ -36,6 +37,7 @@ struct LaunchRootView: View {
                         holdsLaunchScreen: holdsLaunchScreen,
                         timerIsReady: timerIsReady,
                         prepareTimer: prepareTimer,
+                        beginReveal: { hasStartedReveal = true },
                         finish: { hasFinishedLaunch = true }
                     )
                 }
@@ -93,6 +95,7 @@ private struct LaunchView: View {
     let holdsLaunchScreen: Bool
     let timerIsReady: Bool
     let prepareTimer: () -> Void
+    let beginReveal: () -> Void
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var blueRotation = 0.0
@@ -155,6 +158,7 @@ private struct LaunchView: View {
     }
 
     private func revealTimer() {
+        beginReveal()
         withAnimation(.easeOut(duration: 0.22)) {
             opacity = 0
         } completion: {

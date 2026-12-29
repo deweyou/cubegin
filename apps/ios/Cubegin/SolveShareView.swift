@@ -149,6 +149,8 @@ struct StatisticsShareReport {
 }
 
 struct SolveShareView: View {
+    @Environment(\.buttonColors) private var colors
+    @Environment(\.appSecondary) private var appSecondary
     private enum Result {
         case single(Solve, isPersonalBest: Bool)
         case average(AverageSolveDetails, isPersonalBest: Bool)
@@ -373,7 +375,7 @@ struct SolveShareView: View {
                 if failed {
                     VStack(spacing: 8) {
                         Text(language.text("没能生成图片", "Could not generate image"))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                         Button(language.text("重试", "Retry")) {
                             failed = false
                             attempt += 1
@@ -448,6 +450,8 @@ struct SolveShareView: View {
                 }
             }
             .buttonStyle(.glassProminent)
+            .tint(colors.fill)
+            .foregroundStyle(colors.label)
             .accessibilityLabel(language.text("分享图片", "Share image"))
             .accessibilityIdentifier("solve-share.export")
         }
@@ -463,7 +467,7 @@ struct SolveShareView: View {
             actionIcon(icon)
         }
         .buttonStyle(.glass)
-        .tint(isOn.wrappedValue ? Color.accentColor : Color.secondary)
+        .tint(isOn.wrappedValue ? Color.accentColor : appSecondary)
         .accessibilityLabel(title)
         .accessibilityValue(isOn.wrappedValue ? language.text("开", "On") : language.text("关", "Off"))
     }

@@ -304,9 +304,9 @@ struct MatchHistoryView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(ScrambleCatalog.title(record.event, in: language)).font(.headline)
                 Text([players, record.format.title(in: language), rounds].joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.appSecondary)
                 Text(shareRecordedAt(record.finishedAt, locale: locale))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.appSecondary)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)

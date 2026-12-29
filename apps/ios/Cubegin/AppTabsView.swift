@@ -200,6 +200,7 @@ struct AppTabsView: View {
     private var language: AppLanguage { locale.appLanguage }
 
     var isActive: Bool
+    let timerIsVisible: Bool
     let model: TimerModel
 
     @AppStorage(TimerModel.keepTimerScreenOnKey) private var keepsTimerScreenOn = true
@@ -213,6 +214,7 @@ struct AppTabsView: View {
         model.started != nil || model.inspectionStarted != nil
     }
     @AppStorage(TimerModel.entryMethodKey) private var entryMethod = SolveEntryMethod.timer
+    @Environment(\.appPalette) private var tabPalette
     @Environment(\.colorScheme) private var tabColorScheme
     private let notices = FeatureNotices.shared
     @State private var selection = Destination.initial
@@ -355,10 +357,11 @@ struct AppTabsView: View {
                     if let message = model.relaySaveError {
                         Text(message)
                         Button(language.text("重试", "Retry")) { model.retryRelaySave() }
-                            .buttonStyle(.borderedProminent)
+                            .primaryButton()
                         Button(language.text("放弃本次成绩", "Discard result"), role: .destructive) {
                             model.discardPendingRelay()
                         }
+                        .foregroundStyle(.red)
                     } else {
                         ProgressView(language.text("正在保存成绩…", "Saving result…"))
                     }
@@ -402,6 +405,9 @@ struct AppTabsView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             model.stopVoicePrompts()
         }
+        .transformPreference(TimerVisiblePreference.self) { [homeVisible = timerIsVisible && selection == .home] visible in
+            visible = visible || homeVisible
+        }
         .onPreferenceChange(MatchScreenPreference.self) { matchNeedsScreen = $0 }
         .onChange(of: shouldKeepScreenOn, initial: true) { _, keepScreenOn in
             UIApplication.shared.isIdleTimerDisabled = keepScreenOn
@@ -424,6 +430,16 @@ struct AppTabsView: View {
 #if DEBUG && targetEnvironment(simulator)
         .overlay(alignment: .topTrailing) {
             let environment = ProcessInfo.processInfo.environment
+            if environment["CUBEGIN_UI_TEST_PALETTE_SYNC"] == "1",
+               environment["CUBEGIN_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)) != nil {
+                Button("Sync palette") {
+                    let defaults = UserDefaults.standard
+                    let next: AppPalette = defaults.string(forKey: AppPalette.key) == "mint" ? .pink : .mint
+                    defaults.set(next.rawValue, forKey: AppPalette.key)
+                }
+                .accessibilityIdentifier("test.palette-sync")
+                .accessibilityValue(tabPalette.rawValue)
+            }
             if environment["CUBEGIN_UI_TEST_SCREENSHOT_NOTIFICATION"] == "1",
                environment["CUBEGIN_UI_TEST_SESSION"].flatMap(UUID.init(uuidString:)) != nil {
                 Button("Simulate screenshot notification") {
@@ -572,8 +588,10 @@ struct AppTabsView: View {
         Label {
             Text(destination.title(in: language))
         } icon: {
-            if notices.showsNotice(in: destination) {
-                Image(uiImage: NavigationIcons.withNotice(destination, selected: selection == destination, scheme: tabColorScheme))
+            let notice = notices.showsNotice(in: destination)
+            if notice || (destination != .home && tabPalette != .blue && tabPalette != .mono) {
+                Image(uiImage: NavigationIcons.tabImage(destination, selected: selection == destination,
+                                                        scheme: tabColorScheme, palette: tabPalette, notice: notice))
             } else {
                 destination.icon
             }
@@ -683,13 +701,16 @@ private struct InterfaceOrientationReader: UIViewRepresentable {
     static let settings = icon("gearshape")
 
     // Native tab labels render a single image and discard SwiftUI overlays.
-    static func withNotice(_ destination: AppTabsView.Destination, selected: Bool, scheme: ColorScheme) -> UIImage {
+    static func tabImage(_ destination: AppTabsView.Destination, selected: Bool, scheme: ColorScheme,
+                         palette: AppPalette, notice: Bool) -> UIImage {
         let icon = destination.image
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        let tint = (selected ? UIColor.systemBlue : .label).resolvedColor(with: traits)
+        let accent = palette == .blue ? UIColor.systemBlue : UIColor(Color(faceRGB: palette.rgb(scheme)))
+        let tint = (selected ? accent : UIColor(palette.text(scheme))).resolvedColor(with: traits)
+        let image = destination == .home ? icon : icon.withTintColor(tint, renderingMode: .alwaysOriginal)
+        guard notice else { return image }
         let size = settings.size
         return UIGraphicsImageRenderer(size: size).image { renderer in
-            let image = destination == .home ? icon : icon.withTintColor(tint, renderingMode: .alwaysOriginal)
             image.draw(in: CGRect(origin: .zero, size: size))
             let dot = CGRect(x: size.width - 8, y: 0, width: 8, height: 8)
             let context = renderer.cgContext
@@ -821,7 +842,7 @@ struct AverageSolveTile: View {
     var body: some View {
         Text(solve.resultText)
             .font(Self.valueFont)
-            .foregroundStyle(solve.penalty == .dnf ? .secondary : .primary)
+            .foregroundStyle(solve.penalty == .dnf ? .appSecondary : .appPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .averageResultTileStyle(highlightColor: highlightColor)
@@ -892,6 +913,8 @@ private struct AverageDetailsLoader<Content: View>: View {
 }
 
 private struct ResultsView: View {
+    @Environment(\.appText) private var appText
+    @Environment(\.appSecondary) private var appSecondary
     @State private var averageToShare: AverageSolveDetails?
     @AppStorage(ResultExtremes.includeDNFPreferenceKey) private var includesDNFInWorst = ResultExtremes.defaultIncludesDNF
     @AppStorage("results.didRequestAppStoreReview") private var didRequestAppStoreReview = false
@@ -1118,7 +1141,7 @@ private struct ResultsView: View {
                             .accessibilityHidden(true)
                         Text(language.text("暂无成绩", "No results yet"))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -1417,7 +1440,7 @@ private struct ResultsView: View {
         } label: {
             NavigationIcons.circularShareLabel
         }
-        .tint(.primary)
+        .tint(appText)
         .accessibilityLabel(language.text("分享统计", "Share statistics"))
         .accessibilityIdentifier("statistics.share")
     }
@@ -1455,7 +1478,7 @@ private struct ResultsView: View {
         .menuIndicator(.hidden)
         .buttonStyle(.glass)
         .buttonBorderShape(.capsule)
-        .tint(.primary)
+        .tint(appText)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel(language.text("视图", "View"))
         .accessibilityValue(page.title(language))
@@ -1471,7 +1494,7 @@ private struct ResultsView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.capsule)
-        .tint(.primary)
+        .tint(appText)
         .disabled(model.started != nil)
         .disabled(isSelecting)
         .accessibilityLabel(language.text("分组", "Group"))
@@ -1489,7 +1512,7 @@ private struct ResultsView: View {
                 .truncationMode(.tail)
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 .accessibilityHidden(true)
         }
         .font(.subheadline.weight(.medium))
@@ -1753,7 +1776,7 @@ private struct ResultsView: View {
             solveNumberLabel(number, total: total)
             Text(summary.map(averageScoreText) ?? "N/A")
                 .font(.solveResult)
-                .foregroundStyle(highlight?.color ?? (summary?.mean == nil ? .secondary : .primary))
+                .foregroundStyle(highlight?.color ?? (summary?.mean == nil ? appSecondary : appText))
                 .accessibilityValue(highlight?.label ?? "")
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -1763,7 +1786,7 @@ private struct ResultsView: View {
                 let deviation = TimerModel.format(standardDeviation)
                 Text("σ=\(deviation)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .accessibilityLabel(language.text("标准差", "Standard deviation"))
                     .accessibilityValue(deviation)
             }
@@ -1894,7 +1917,7 @@ private struct ResultsView: View {
             .hidden()
             .overlay(alignment: .leading) { Text("#\(number)") }
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.appSecondary)
             .frame(minWidth: 36, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
     }
@@ -1904,13 +1927,13 @@ private struct ResultsView: View {
             if isSelecting {
                 let isSelected = selectedSolveIDs.contains(solve.id)
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.accentColor : appSecondary)
                     .accessibilityHidden(true)
             }
             solveNumberLabel(number, total: total)
             Text(solve.resultText)
                 .font(.solveResult)
-                .foregroundStyle(highlight?.color ?? (solve.penalty == .dnf ? .secondary : .primary))
+                .foregroundStyle(highlight?.color ?? (solve.penalty == .dnf ? appSecondary : appText))
                 .accessibilityValue(highlight?.label ?? "")
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -1918,7 +1941,7 @@ private struct ResultsView: View {
             Spacer(minLength: 8)
             Text(SolveDateLabel.text(for: solve.date))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -1954,7 +1977,7 @@ private struct ResultsView: View {
     private var selectionControls: some View {
         HStack(spacing: 12) {
             Text(language.text("已选 %@ 条", "%@ selected", "\(selectedSolveIDs.count)"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.appSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .accessibilityIdentifier("solves.selection-count")
@@ -1970,7 +1993,7 @@ private struct ResultsView: View {
                 solvesToDelete = selectedSolveIDs
             } label: {
                 Image(systemName: "trash")
-                    .foregroundStyle(selectedSolveIDs.isEmpty ? Color.secondary : Color.red)
+                    .foregroundStyle(selectedSolveIDs.isEmpty ? appSecondary : Color.red)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -2063,7 +2086,7 @@ func statisticsMetric(_ title: String, value: String, color: Color = .primary) -
             .minimumScaleFactor(0.65)
         Text(title)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.appSecondary)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .ignore)
@@ -2072,6 +2095,7 @@ func statisticsMetric(_ title: String, value: String, color: Color = .primary) -
 }
 
 private struct ResultsOverview: View {
+    @Environment(\.appSecondary) private var appSecondary
     let solves: [Solve]
     let contentInsets: LandscapeContentInsets?
     let tracksChartVisibility: Bool
@@ -2119,7 +2143,7 @@ private struct ResultsOverview: View {
                             Text(language.text("最佳", "Best"))
                         }
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                         .padding(.bottom, 3)
 
                         ForEach(summary.kinds, id: \.self) { kind in
@@ -2146,7 +2170,7 @@ private struct ResultsOverview: View {
                     Group {
                         if days.isEmpty {
                             Text(language.text("暂无记录", "No activity yet"))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.appSecondary)
                         } else {
                             ViewThatFits(in: .horizontal) {
                                 ForEach((1...min(4, days.count)).reversed(), id: \.self) { columns in
@@ -2189,7 +2213,7 @@ private struct ResultsOverview: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
             Text(best)
-                .foregroundStyle(best == "DNF" || best == "…" ? Color.secondary : resultBestColor(for: colorScheme))
+                .foregroundStyle(best == "DNF" || best == "…" ? appSecondary : resultBestColor(for: colorScheme))
         }
         .font(.subheadline.monospacedDigit())
         .lineLimit(1)
@@ -2208,7 +2232,7 @@ private struct ResultsOverview: View {
                         VStack(spacing: 4) {
                             Text(dayLabel(day.date))
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.appSecondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             let count = day.count.formatted(.number.locale(locale))
@@ -2244,6 +2268,8 @@ private struct ResultsOverview: View {
 }
 
 private struct SolveDetailsView: View {
+    @Environment(\.appSecondary) private var appSecondary
+    @Environment(\.appText) private var appText
     @Bindable var model: TimerModel
     let solveID: Solve.ID
     @Environment(\.dismiss) private var dismiss
@@ -2332,7 +2358,7 @@ private struct SolveDetailsView: View {
                                     .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
                                     .accessibilityIdentifier("solve-detail.diagram")
                             } else if let diagramError {
-                                Text(diagramError).font(.footnote).foregroundStyle(.secondary)
+                                Text(diagramError).font(.footnote).foregroundStyle(.appSecondary)
                             } else {
                                 ProgressView()
                             }
@@ -2415,7 +2441,7 @@ private struct SolveDetailsView: View {
         } label: {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.8))
+                .foregroundStyle(isSelected ? Color.accentColor : appSecondary)
                 .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 36)
                 .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
@@ -2447,11 +2473,11 @@ private struct SolveDetailsView: View {
                         Text(language.groupName(current))
                         Image(systemName: "chevron.up.chevron.down").font(.caption2)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                 }
             }
             .menuIndicator(.hidden)
-            .tint(.primary)
+            .tint(appText)
             .disabled(model.started != nil)
             .accessibilityLabel(language.text("分组", "Group"))
             .accessibilityValue(language.groupName(current))
@@ -2463,8 +2489,11 @@ private struct SolveDetailsView: View {
 // Keep the colored circle compact inside the native swipe control hit region.
 @MainActor enum GroupSwipeIcons {
     static let standaloneDelete = icon("trash", color: .systemRed, horizontalOffset: 0)
-    static let edit = icon("pencil", color: .systemBlue, horizontalOffset: 0)
-    static let pairedEdit = icon("pencil", color: .systemBlue, horizontalOffset: 8)
+    static func edit(palette: AppPalette, paired: Bool) -> UIImage {
+        // The white glyph needs the darker swatch even in dark mode.
+        let fill = palette == .blue ? UIColor.systemBlue : UIColor(Color(faceRGB: palette.rgb(.light)))
+        return icon("pencil", color: fill, horizontalOffset: paired ? 8 : 0)
+    }
     static let delete = icon("trash", color: .systemRed, horizontalOffset: -8)
 
     private static func icon(_ name: String, color: UIColor, horizontalOffset: CGFloat) -> UIImage {
@@ -2487,6 +2516,7 @@ private struct SolveDetailsView: View {
 }
 
 private struct GroupManager: View {
+    @Environment(\.appPalette) private var appPalette
     @Bindable var model: TimerModel
     let usesCenteredPresentation: Bool
     let recordsGroupSwitch: Bool
@@ -2526,7 +2556,7 @@ private struct GroupManager: View {
                             Button {
                                 editingGroupID = group.id
                             } label: {
-                                Image(uiImage: group.isDefault ? GroupSwipeIcons.edit : GroupSwipeIcons.pairedEdit)
+                                Image(uiImage: GroupSwipeIcons.edit(palette: appPalette, paired: !group.isDefault))
                                     .renderingMode(.original)
                             }
                             .accessibilityLabel(language.text("编辑", "Edit"))
@@ -2656,7 +2686,9 @@ private struct GroupManager: View {
 // Start the list's native interactive movement only from this handle.
 struct ListReorderHandle: UIViewRepresentable {
     func makeUIView(context: Context) -> HandleView { HandleView() }
-    func updateUIView(_ view: HandleView, context: Context) {}
+    func updateUIView(_ view: HandleView, context: Context) {
+        view.tintColor = UIColor(context.environment.appSecondary)
+    }
 
     final class HandleView: UIView {
         private let icon = UIImageView(image: UIImage(
@@ -2668,7 +2700,6 @@ struct ListReorderHandle: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             icon.contentMode = .center
-            icon.tintColor = .tertiaryLabel
             addSubview(icon)
             let press = UILongPressGestureRecognizer(target: self, action: #selector(reorder(_:)))
             press.minimumPressDuration = 0.35
@@ -2776,7 +2807,7 @@ private struct MoveSolvesSheet: View {
             .overlay {
                 if destinations.isEmpty {
                     Text(language.text("暂无其他分组", "No other groups"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                         .multilineTextAlignment(.center)
                         .padding(24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2803,6 +2834,7 @@ private struct MoveSolvesSheet: View {
 }
 
 private struct GroupEditor: View {
+    @Environment(\.appSecondary) private var appSecondary
     let model: TimerModel
     let group: SolveGroup?
     var selectNewGroup = true
@@ -2821,7 +2853,7 @@ private struct GroupEditor: View {
                     Text("\(name.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(SolveGroup.maximumNameLength)")
                         .font(.footnote)
                         .monospacedDigit()
-                        .foregroundStyle(SolveGroup.isValidName(name) || name.isEmpty ? Color.secondary : Color.red)
+                        .foregroundStyle(SolveGroup.isValidName(name) || name.isEmpty ? appSecondary : Color.red)
                         .fixedSize()
                 }
             }
@@ -2948,12 +2980,13 @@ private var noticeDot: some View {
 }
 
 @MainActor
-func settingsLinkLabel(_ title: String, detail: String? = nil, notice: FeatureNotice? = nil) -> some View {
+func settingsLinkLabel(_ title: String, detail: String? = nil, notice: FeatureNotice? = nil, palette: AppPalette? = nil) -> some View {
     HStack {
         Text(title)
         if let notice, FeatureNotices.shared.shows(notice) { noticeDot }
         Spacer()
-        if let detail { Text(detail).foregroundStyle(.secondary) }
+        if let detail { Text(detail).foregroundStyle(.appSecondary) }
+        if let palette { PaletteSwatch(palette: palette, diameter: 20) }
         Image(systemName: "chevron.forward")
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.tertiary)
@@ -2962,7 +2995,7 @@ func settingsLinkLabel(_ title: String, detail: String? = nil, notice: FeatureNo
 }
 
 @MainActor
-private func trackedSetting<Value: Equatable>(
+func trackedSetting<Value: Equatable>(
     _ binding: Binding<Value>, as analyticsValue: @escaping (Value) -> FeatureSettingValue
 ) -> Binding<Value> {
     Binding(get: { binding.wrappedValue }, set: { newValue in
@@ -3247,7 +3280,7 @@ private struct MatchSettingsView: View {
                     Text(format.title(in: language)).font(.headline)
                     Text(format.explanation(in: language))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                         .accessibilityIdentifier("match.rules.\(format.rawValue)")
                 }
             }
@@ -3284,6 +3317,7 @@ private struct MatchSettingsView: View {
                 }
             }
             .labelsHidden()
+            .modifier(PalettePickerStyle())
             .accessibilityIdentifier("match.format")
         }
     }
@@ -3300,12 +3334,14 @@ private struct MatchSettingsView: View {
                         Text(event.title(in: language)).tag(event.id)
                     }
                 }
+                .modifier(PalettePickerStyle())
                 .accessibilityIdentifier("match.event")
                 Picker(language.text("人数", "Players"), selection: $settings.players) {
                     ForEach(2...4, id: \.self) { count in
                         Text(language.text("%@ 人", "%@ players", String(count))).tag(count)
                     }
                 }
+                .modifier(PalettePickerStyle())
                 .accessibilityIdentifier("match.players")
                 scoringRow
                 Picker(language.text("轮次", "Rounds"), selection: $settings.rounds) {
@@ -3315,6 +3351,7 @@ private struct MatchSettingsView: View {
                             .tag(Optional(count))
                     }
                 }
+                .modifier(PalettePickerStyle())
                 .accessibilityIdentifier("match.rounds")
                 cardRowButton {
                     showingNicknames = true
@@ -3369,7 +3406,7 @@ private struct MatchSettingsView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
-            .buttonStyle(.borderedProminent)
+            .primaryButton()
             .padding(.horizontal, LandscapeContentInsets.contentMargin)
             .padding(.vertical, 8)
             .accessibilityIdentifier("match.start")
@@ -3421,7 +3458,7 @@ private struct SettingsView: View {
     let model: TimerModel
     let contentInsets: LandscapeContentInsets?
     let isSelected: Bool
-    private enum Page: Hashable { case voice, gestures, assist, colors, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
+    private enum Page: Hashable { case voice, gestures, assist, appearance, colors, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
     @State private var path: [Page] = opensConfirmationForQA ? [.confirmation] : (opensFeedbackForQA ? [.feedback] : [])
     @State private var versionTapCount = 0
     @State private var startDelayBeforeEditing: Int?
@@ -3430,6 +3467,7 @@ private struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var copiedDeviceIDAt: ContinuousClock.Instant?
     @AppStorage(AppLanguage.preferenceKey) private var languageOverride = AppLanguage.systemPreference
+    @Environment(\.appPalette) private var palette
     @AppStorage(AppTheme.preferenceKey) private var theme = AppTheme.system
     @AppStorage(TimerModel.keepTimerScreenOnKey) private var keepsTimerScreenOn = true
     @AppStorage(TimerModel.inspectionKey) private var usesInspection = false
@@ -3462,7 +3500,7 @@ private struct SettingsView: View {
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
             Text(value)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 .monospacedDigit()
                 .fixedSize()
                 .accessibilityHidden(true)
@@ -3512,7 +3550,7 @@ private struct SettingsView: View {
             HStack {
                 Text(language.text("语音报时", "Voice announcements"))
                 Spacer()
-                Text(voice.title(in: language)).foregroundStyle(.secondary)
+                Text(voice.title(in: language)).foregroundStyle(.appSecondary)
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
@@ -3545,14 +3583,24 @@ private struct SettingsView: View {
         NavigationStack(path: $path) {
             Form {
                 CardSection(SettingsSection.general.title(in: language)) {
-                    Picker(language.text("主题", "Theme"), selection: trackedSetting(
+                    Picker(language.text("外观", "Appearance"), selection: trackedSetting(
                         SettingsSync.binding($theme, key: AppTheme.preferenceKey) { $0.rawValue }, as: FeatureSettingValue.theme
                     )) {
                         ForEach(AppTheme.allCases) { option in
                             Text(option.title(in: language)).tag(option)
                         }
                     }
+                    .modifier(PalettePickerStyle())
                     .accessibilityIdentifier("settings.theme")
+                    cardRowButton {
+                        path.append(.appearance)
+                        AppTelemetry.record(.featureUsed(.appPaletteOpened))
+                    } label: {
+                        settingsLinkLabel(language.text("界面配色", "App colors"), palette: palette)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(palette.title(language))
+                    .accessibilityIdentifier("settings.appearance")
                     Picker(language.text("语言", "Language"), selection: Binding(
                         get: { AppLanguage(rawValue: languageOverride)?.rawValue ?? AppLanguage.systemPreference },
                         set: { syncedLanguage.wrappedValue = $0 }
@@ -3562,6 +3610,7 @@ private struct SettingsView: View {
                             Text(option.name).tag(option.rawValue)
                         }
                     }
+                    .modifier(PalettePickerStyle())
                     .accessibilityIdentifier("settings.language")
                     if model.supportsCloudSync {
                         cardRowButton {
@@ -3581,6 +3630,7 @@ private struct SettingsView: View {
                             Text(method.title(in: language)).tag(method)
                         }
                     }
+                    .modifier(PalettePickerStyle())
                     .accessibilityIdentifier("settings.timer.entryMethod")
                     if entryMethod == .timer {
                         cardRowButton {
@@ -3600,6 +3650,7 @@ private struct SettingsView: View {
                                 Text(display.title(in: language)).tag(display)
                             }
                         }
+                        .modifier(PalettePickerStyle())
                         .accessibilityIdentifier("settings.timer.display")
                     }
                     Toggle(language.text("计时页保持常亮", "Keep timer screen on"), isOn: trackedSetting(
@@ -3623,6 +3674,7 @@ private struct SettingsView: View {
                 CardSection(SettingsSection.puzzles.title(in: language)) {
                     cardRowButton {
                         path.append(.colors)
+                        AppTelemetry.record(.featureUsed(.puzzlePaletteOpened))
                     } label: {
                         settingsLinkLabel(language.text("魔方配色", "Puzzle colors"))
                     }
@@ -3716,6 +3768,7 @@ private struct SettingsView: View {
                     ))
                 case .gestures: TimerGestureSettingsView()
                 case .assist: InlineAssistSettings()
+                case .appearance: AppColorSettings(contentInsets: contentInsets)
                 case .colors: PuzzleColorSettings()
                 case .confirmation:
                     SolveConfirmationSettingsView(mode: trackedSetting(
@@ -3894,6 +3947,7 @@ private struct ChangelogView: View {
 }
 
 private struct SyncSettingsView: View {
+    @Environment(\.appSecondary) private var appSecondary
     let model: TimerModel
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
@@ -3929,7 +3983,7 @@ private struct SyncSettingsView: View {
                 Text(title)
                 Text(description)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 10)
@@ -3982,14 +4036,14 @@ private struct SyncSettingsView: View {
                 }
             case .failed(let failure):
                 Text(cloudSyncMessage(failure))
-                    .foregroundStyle(failure == .network ? Color.secondary : .red)
+                    .foregroundStyle(failure == .network ? appSecondary : .red)
                     .accessibilityIdentifier("settings.sync.cloudSyncError")
                 Spacer(minLength: 0)
                 syncButton(language.text("重试", "Retry"), isRetry: true)
             }
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.appSecondary)
         .multilineTextAlignment(.leading)
         .padding(.horizontal, cardShadowInset)
         .padding(.trailing, syncStatusTrailingInset)
@@ -4087,6 +4141,7 @@ private struct PrivacySettingsView: View {
 }
 
 private struct TimerVoiceSettingsView: View {
+    @Environment(\.appText) private var appText
     let usesInspection: Bool
     @AppStorage(InspectionVoice.multiBlindEnabledKey) private var multiVoiceEnabled = true
     @AppStorage(InspectionVoice.inspectionEnabledKey) private var inspectionVoiceEnabled = false
@@ -4164,7 +4219,7 @@ private struct TimerVoiceSettingsView: View {
         } label: {
             HStack {
                 Text(title)
-                    .foregroundStyle(playing ? Color.accentColor : .primary)
+                    .foregroundStyle(playing ? Color.accentColor : appText)
                 Spacer()
                 Group {
                     if playing {
@@ -4190,6 +4245,7 @@ private struct TimerVoiceSettingsView: View {
 }
 
 private struct SolveConfirmationSettingsView: View {
+    @Environment(\.appSecondary) private var appSecondary
     @Binding var mode: SolveConfirmationMode
     @Environment(\.locale) private var locale
     private var language: AppLanguage { locale.appLanguage }
@@ -4252,7 +4308,7 @@ private struct SolveConfirmationSettingsView: View {
                 Spacer(minLength: 0)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.5))
+                    .foregroundStyle(selected ? Color.accentColor : appSecondary)
                     .accessibilityHidden(true)
             }
             .padding(8)
@@ -4306,6 +4362,7 @@ private struct TimerSwipePicker: View {
                 Text(option.title(in: language)).tag(option)
             }
         }
+        .modifier(PalettePickerStyle())
         .accessibilityIdentifier("settings.timer.swipe.\(direction.rawValue)")
     }
 }
@@ -4336,7 +4393,7 @@ private struct ClearResultsView: View {
             if model.solves.isEmpty {
                 CardSection {
                     Text(language.text("暂无成绩", "No results yet"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                 }
             } else {
                 CardSection(language.text("选择分组", "Select groups")) {
@@ -4352,11 +4409,11 @@ private struct ClearResultsView: View {
                                     Text(group.name.isEmpty ? language.text("默认分组", "Default group") : group.name)
                                     Text(ScrambleCatalog.title(group.event, in: language))
                                         .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.appSecondary)
                                 }
                                 Spacer()
                                 Text((byGroup[group.id]?.count ?? 0).formatted())
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.appSecondary)
                                     .monospacedDigit()
                             }
                         }
@@ -4376,6 +4433,7 @@ private struct ClearResultsView: View {
                     } label: {
                         Text(language.text("清空所选分组（%@ 条）", "Clear selected groups (%@)", selectedIDs.count.formatted()))
                     }
+                    .foregroundStyle(.red)
                     .disabled(selectedIDs.isEmpty || model.started != nil)
                     .accessibilityIdentifier("settings.results.clearSelected")
                 }
@@ -4389,6 +4447,7 @@ private struct ClearResultsView: View {
                     } label: {
                         Text(language.text("清空所有成绩", "Clear all results"))
                     }
+                    .foregroundStyle(.red)
                     .disabled(model.solves.isEmpty || model.started != nil)
                     .accessibilityIdentifier("settings.results.clearAll")
                 }
@@ -4514,6 +4573,7 @@ private struct ClearResultsConfirmation: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(.red)
+        .foregroundStyle(.black)
         .disabled(seconds > 0)
         .accessibilityIdentifier("settings.results.confirmClearAll")
     }
@@ -4718,6 +4778,8 @@ private struct SolveRangeSelection: UIViewRepresentable {
 }
 
 struct SolveConfirmation: View {
+    @Environment(\.buttonColors) private var colors
+    @Environment(\.appText) private var appText
     let model: TimerModel
     let solve: Solve
     let language: AppLanguage
@@ -4736,8 +4798,9 @@ struct SolveConfirmation: View {
         } label: {
             Text(title).frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
-        .tint(selected ? .orange : .accentColor)
+        .buttonStyle(.borderedProminent)
+        .tint(selected ? colors.fill : colors.fill.opacity(0.12))
+        .foregroundStyle(selected ? colors.label : appText)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -4762,7 +4825,7 @@ struct SolveConfirmation: View {
         VStack(spacing: 12) {
             Text(language.text("本次成绩", "Result"))
                 .font(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
             Text(solve.penalty == .dnf && solve.multiBlind == nil ? "DNF (\(TimerModel.format(solve.seconds)))" : solve.resultText)
                 .font(.system(size: 48, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
@@ -4779,10 +4842,11 @@ struct SolveConfirmation: View {
             } label: {
                 Text(language.text("确定", "Confirm")).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .primaryButton()
             Button(language.text("删除", "Delete"), role: .destructive) {
                 if closeSaved != nil { confirmsDeletion = true } else { model.discardUnconfirmedSolve() }
             }
+            .foregroundStyle(.red)
             .frame(minHeight: 44)
         }
         .controlSize(.large)

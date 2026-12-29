@@ -369,6 +369,7 @@ struct MatchTimerView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .accessibilityAction(.escape) { if expanded { expanded = false } else { leave() } }
+        .preference(key: TimerVisiblePreference.self, value: result == nil)
         .preference(key: MatchScreenPreference.self, value: keepScreenOn || timers.contains(where: \.isRunning))
         .onChange(of: timers) { previous, current in
             let players = MatchTimer.firstFinishers(from: previous, to: current)
@@ -432,6 +433,8 @@ struct MatchStanding {
 }
 
 private struct MatchReadout: View {
+    @Environment(\.timerPressColors) private var pressColors
+    @Environment(\.timerDigits) private var timerDigits
     @Environment(\.locale) private var locale
     let player: Int
     let playerName: String
@@ -468,16 +471,16 @@ private struct MatchReadout: View {
         switch timer {
         case .idle:
             status = delay > 0 ? language.text("按住准备", "Hold to prepare") : language.text("开始计时", "Start timer")
-            foreground = .primary
+            foreground = timerDigits
         case .holding(let deadline):
             status = now >= deadline ? language.text("松开开始", "Release to start") : language.text("按住准备", "Keep holding")
-            foreground = now >= deadline ? .green : .red
+            foreground = now >= deadline ? pressColors.ready : pressColors.holding
         case .running:
             status = language.text("计时中", "Running")
-            foreground = .primary
+            foreground = timerDigits
         case .stopped:
             status = language.text("完成", "Finished")
-            foreground = .primary
+            foreground = timerDigits
         }
         return VStack(spacing: min(10, size.height * 0.035)) {
             HStack(spacing: 6) {
@@ -485,7 +488,7 @@ private struct MatchReadout: View {
                 Text(playerName).font(.headline)
                 Text("· \(round)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .layoutPriority(1)
             }
             timeText(parts)
@@ -496,7 +499,7 @@ private struct MatchReadout: View {
                 .frame(height: fontSize * 1.2)
             Text(status)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 // Reserve the row so the digits stay in place when timing starts.
                 .frame(minHeight: 28)
                 .opacity(timer.isStopped || (timer == .idle && delay <= 0) ? 0 : 1)
@@ -548,7 +551,7 @@ private struct MatchReadout: View {
         let edge = bottomInset > clearance ? upperEdge : nil
         return Text(prompt)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.appSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .padding(.horizontal, 8)
@@ -907,7 +910,7 @@ private struct MatchScrambleStrip: View {
                 .frame(maxWidth: .infinity)
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .frame(width: 18)
                     .opacity(canExpand ? 1 : 0)
             }

@@ -101,7 +101,7 @@ struct AssistInfoButton: View {
         let title = method.title(in: language)
         Button { showingInfo = true } label: {
             Image(systemName: "info.circle")
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(.appSecondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -262,7 +262,7 @@ struct AssistFormulaView: View {
                     HStack {
                         Text(language.text("求解", "Solve"))
                         Spacer(minLength: 0)
-                        Text(name).foregroundStyle(.secondary)
+                        Text(name).foregroundStyle(.appSecondary)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -298,7 +298,7 @@ struct AssistFormulaView: View {
             case .solutions(let solutions):
                 if solutions.isEmpty {
                     Text(language.text("没有找到解法。", "No solutions found."))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                 }
                 ForEach(solutions) { solution in
                     solutionRow(solution)
@@ -307,7 +307,7 @@ struct AssistFormulaView: View {
                 .onMove(perform: moveSolutions)
             case .failed:
                 Text(language.text("无法生成提示，请重试或切换方法。", "Couldn’t find hints. Try again or switch methods."))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                 Button(language.text("重试", "Try again")) {
                     search = .loading
                     retryCount += 1

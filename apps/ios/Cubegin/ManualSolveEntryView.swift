@@ -122,7 +122,7 @@ struct ManualSolveEntryView: View {
                     focusRequest += 1
                 } label: {
                     Text(String(digit ?? "0"))
-                        .foregroundStyle(digit == nil ? .secondary : .primary)
+                        .foregroundStyle(digit == nil ? .appSecondary : .appPrimary)
                         .frame(maxWidth: 40, minHeight: 44)
                         .background(.quaternary, in: cell)
                         .overlay { cell.strokeBorder(index == activeIndex ? Color.accentColor : .clear, lineWidth: 2) }
