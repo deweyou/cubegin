@@ -470,10 +470,12 @@ extension AssistMethod {
 }
 
 struct InlineAssistView: View {
+    @Environment(\.puzzlePalettes) private var palettes
     let scramble: Scramble
     let event: String
     let method: AssistMethod
     let targets: [InlineAssistSelection.Target]
+    let useFaceColors: Bool
     private var directions: [String] { targets.map(\.id) }
     let availableHeight: CGFloat?
     @Environment(\.locale) private var locale
@@ -512,6 +514,21 @@ struct InlineAssistView: View {
         }
     }
 
+    @ViewBuilder
+    private func faceMarker(_ label: String, size: CGFloat, trailingSpace: Bool = false) -> some View {
+        if useFaceColors {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(palettes.faceColor(label, event: event))
+                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary.opacity(0.28), lineWidth: 1) }
+                .frame(width: size - 2, height: size - 2)
+                .padding(.trailing, trailingSpace ? 6 : 0)
+                .accessibilityElement()
+                .accessibilityLabel(label + ":")
+        } else {
+            Text(label + (trailingSpace ? ": " : ":")).fontWeight(.semibold)
+        }
+    }
+
     private var singleColumnGrid: some View {
         // Reserve three scramble lines and a small gap. Landscape shares its column with the diagram.
         let rowBudget = ((availableHeight ?? 0) - 96) / CGFloat(max(1, solutions.count))
@@ -521,7 +538,7 @@ struct InlineAssistView: View {
                 GridRow {
                     if solutions.count > 1 {
                         let label = targets.first { $0.id == face.target }?.label ?? face.target
-                        Text(label + ":").fontWeight(.semibold)
+                        faceMarker(label, size: size)
                     }
                     let formula = [face.setupRotation, face.solution.isEmpty ? "✓" : face.solution]
                         .filter { !$0.isEmpty }.joined(separator: " ")
@@ -550,7 +567,7 @@ struct InlineAssistView: View {
                                     let face = solutions[index]
                                     HStack(spacing: 0) {
                                         if targets.count > 1 {
-                                            Text(face.target + ": ").fontWeight(.semibold)
+                                            faceMarker(face.target, size: size, trailingSpace: true)
                                         }
                                         Text(face.solution.isEmpty ? "✓" : face.solution)
                                     }

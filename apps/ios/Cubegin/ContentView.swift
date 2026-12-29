@@ -1072,7 +1072,7 @@ struct ContentView: View {
 
     private func standardDiagram(alignment: SVGView.ContentAlignment = .bottomTrailing) -> some View {
         let showsDiagram = isScrambleReady && diagramResult?.isDisplayed == true
-        return SVGView(request: model.scramble.map(SVGView.Request.init),
+        return SVGView(event: model.event, request: model.scramble.map(SVGView.Request.init),
                        nextRequest: model.nextScramble.map(SVGView.Request.init), alignment: alignment,
                        renderResult: $diagramResult)
             .opacity(showsDiagram ? 1 : 0)
@@ -2137,6 +2137,13 @@ struct SVGView: UIViewRepresentable {
     struct Request: Equatable {
         let id: UUID
         let svg: String
+        var palette: PuzzlePalette?
+
+        func using(_ palette: PuzzlePalette?) -> Self {
+            var copy = self
+            copy.palette = palette
+            return copy
+        }
 
         init(id: UUID, svg: String) {
             self.id = id
@@ -2153,6 +2160,8 @@ struct SVGView: UIViewRepresentable {
         let isDisplayed: Bool
     }
 
+    @Environment(\.puzzlePalettes) private var palettes
+    let event: String
     let request: Request?
     let nextRequest: Request?
     var alignment: ContentAlignment = .bottomTrailing
@@ -2172,7 +2181,8 @@ struct SVGView: UIViewRepresentable {
 #endif
         context.coordinator.renderResult = renderResult
         context.coordinator.setAlignment(alignment)
-        context.coordinator.update(in: view, request: request, nextRequest: nextRequest,
+        let palette = palettes.palette(for: event)
+        context.coordinator.update(in: view, request: request?.using(palette), nextRequest: nextRequest?.using(palette),
                                    isForeground: scenePhase == .active)
     }
 
@@ -2349,7 +2359,8 @@ struct SVGView: UIViewRepresentable {
 #if DEBUG
             if stallForTesting || Self.stallsRenderingForUITest { return }
 #endif
-            let encodedSVG = Data(request.svg.utf8).base64EncodedString()
+            let svg = request.palette?.applying(to: request.svg) ?? request.svg
+            let encodedSVG = Data(svg.utf8).base64EncodedString()
             slot.navigation = loadPage(slot.view, """
                 <!doctype html>
                 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">

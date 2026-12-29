@@ -164,6 +164,8 @@ struct SolveShareView: View {
     @State private var showsSolveList = true
     @State private var showsTrend = true
     @State private var showsDistribution = true
+    @Environment(\.puzzlePalettes) private var palettes
+    private var palette: PuzzlePalette? { singleSolve.flatMap { palettes.palette(for: $0.event) } }
     @State private var diagramSVG: String?
     @State private var diagram: UIImage?
     @State private var export: Export?
@@ -338,6 +340,12 @@ struct SolveShareView: View {
                 }
             }
         }
+        .onChange(of: palette) {
+            diagramSVG = nil
+            diagram = nil
+            export = nil
+            attempt += 1
+        }
         .task(id: renderRequest) {
             if let solve = singleSolve, showsScramble, diagram == nil {
                 guard diagramSVG == nil else { return }
@@ -345,7 +353,7 @@ struct SolveShareView: View {
                 do {
                     let svg = try await Engine.diagram(event: solve.event, algorithm: solve.scramble)
                     try Task.checkCancellation()
-                    diagramSVG = svg
+                    diagramSVG = palette?.applying(to: svg) ?? svg
                 } catch is CancellationError {
                     return
                 } catch {

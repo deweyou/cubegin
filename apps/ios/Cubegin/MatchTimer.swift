@@ -760,7 +760,7 @@ private struct MatchScrambleStrip: View {
     @ViewBuilder
     private func diagramView(position: String, focused: Bool) -> some View {
         if let diagram {
-            MatchDiagram(scramble: diagram, position: position, focused: focused, onTap: {
+            MatchDiagram(event: event, scramble: diagram, position: position, focused: focused, onTap: {
                 if focused { focusedSides.remove(position) } else { focusedSides.insert(position) }
             })
         } else {
@@ -988,7 +988,7 @@ private struct MatchScrambleDetail: View {
                     .accessibilityIdentifier("match.fullScramble.\(position)")
                 Group {
                     if let diagram {
-                        MatchDiagram(scramble: diagram, position: position)
+                        MatchDiagram(event: event, scramble: diagram, position: position)
                             .id(diagram.id)
                     } else if failed {
                         Button(locale.appLanguage.text("打乱图加载失败，点按重试", "Diagram failed to load. Tap to retry.")) {
@@ -1027,6 +1027,7 @@ private struct MatchScrambleDetail: View {
 }
 
 private struct MatchDiagram: View {
+    let event: String
     @Environment(\.locale) private var locale
     let scramble: Scramble
     let position: String
@@ -1044,7 +1045,7 @@ private struct MatchDiagram: View {
 #endif
 
     private var renderer: SVGView {
-        var view = SVGView(request: .init(scramble), nextRequest: nil, alignment: .center, renderResult: $result, source: .match)
+        var view = SVGView(event: event, request: .init(scramble), nextRequest: nil, alignment: .center, renderResult: $result, source: .match)
 #if DEBUG
         view.stallForTesting = position == "top" && attempt < Self.simulatedStalls
 #endif

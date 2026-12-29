@@ -5,6 +5,12 @@ struct InlineAssistSelection: Codable, Equatable {
     var order: [String]
     var selected: Set<String>
     var bottomFace: String?
+    private var faceColors: Bool?
+
+    var useFaceColors: Bool {
+        get { faceColors ?? false }
+        set { faceColors = newValue }
+    }
 
     struct Target: Equatable {
         let id: String
@@ -113,7 +119,8 @@ struct InlineAssistLayout<Formula: View>: View {
                     .frame(minHeight: minimumGap, maxHeight: maximumGap)
                     .layoutPriority(-1)
                 InlineAssistView(scramble: scramble, event: event, method: method,
-                                 targets: selection.targets, availableHeight: availableHeight)
+                                 targets: selection.targets, useFaceColors: selection.useFaceColors && !selection.usesBottomFace,
+                                 availableHeight: availableHeight)
                     .id(scramble.id)
             }
         }
@@ -185,6 +192,7 @@ private struct InlineEventRow: View {
 }
 
 private struct InlineAssistEditor: View {
+    @Environment(\.puzzlePalettes) private var palettes
     let event: ScrambleChoice
     let methods: [AssistMethod]
     @State var draft: InlineAssistSelection
@@ -236,6 +244,15 @@ private struct InlineAssistEditor: View {
                         }
                     }
                     .padding(.vertical, 3)
+
+                    if !draft.usesBottomFace {
+                        Toggle(language.text("用颜色标记方向", "Use face colors"), isOn: $draft.useFaceColors)
+                            .frame(minHeight: 52)
+                            .padding(.horizontal, 16)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 24))
+                            .padding(.top, 12)
+                            .accessibilityIdentifier("inline.faceColors")
+                    }
                 }
             }
             .padding(16)
@@ -284,8 +301,10 @@ private struct InlineAssistEditor: View {
 
     @ViewBuilder private func directionButton(_ face: String) -> some View {
         let selected = draft.usesBottomFace ? draft.bottom == face : draft.selected.contains(face)
-        let color = faceColor(face)
-        let opacity = face == "U" ? (selected ? 0.28 : 0.08) : (selected ? 0.36 : 0.10)
+        let faceColor = palettes.faceColor(face, event: event.id)
+        let isWhite = faceColor == Color(.sRGB, red: 1, green: 1, blue: 1)
+        let color = isWhite ? Color(red: 0.72, green: 0.79, blue: 0.90) : faceColor
+        let opacity = isWhite ? (selected ? 0.28 : 0.08) : (selected ? 0.36 : 0.10)
         let button = Button {
             if draft.usesBottomFace {
                 draft.bottomFace = face
@@ -301,7 +320,7 @@ private struct InlineAssistEditor: View {
                 .averageResultTileStyle(highlightColor: color, highlightOpacity: opacity)
                 .overlay {
                     if selected {
-                        AverageSolveTile.shape.strokeBorder(color.opacity(face == "U" ? 0.42 : 0.22), lineWidth: 1)
+                        AverageSolveTile.shape.strokeBorder(color.opacity(isWhite ? 0.42 : 0.22), lineWidth: 1)
                     }
                 }
         }
@@ -326,18 +345,6 @@ private struct InlineAssistEditor: View {
     }
 
     // Use the same orientation as each puzzle’s scramble diagram.
-    private func faceColor(_ face: String) -> Color {
-        switch (event.id, face) {
-        case (_, "U"): Color(red: 0.72, green: 0.79, blue: 0.90) // Cool tint keeps white distinct from the tile.
-        case (_, "D"): .yellow
-        case ("skewb", "B"): .orange
-        case ("skewb", "R"), ("pyram", "R"), (_, "B"): .blue
-        case ("skewb", "F"), ("pyram", "L"), (_, "R"): .red
-        case ("skewb", "L"), (_, "F"): .green
-        default: .orange
-        }
-    }
-
     private func move(_ face: String, by offset: Int) {
         guard let index = draft.order.firstIndex(of: face), draft.order.indices.contains(index + offset) else { return }
         draft.order.swapAt(index, index + offset)

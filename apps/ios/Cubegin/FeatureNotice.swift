@@ -28,20 +28,12 @@ struct FeatureNotice {
     }
 }
 
-protocol NoticeStorage: AnyObject {
-    func object(forKey key: String) -> Any?
-    func set(_ value: Any?, forKey key: String)
-}
-
-extension UserDefaults: NoticeStorage {}
-extension NSUbiquitousKeyValueStore: NoticeStorage {}
-
 private struct NoticeState {
     var eligible: Bool
     var startedAt: Date?
     var opened: Bool
 
-    init(_ feature: FeatureNotice, in store: NoticeStorage) {
+    init(_ feature: FeatureNotice, in store: SettingsStorage) {
         let prefix = "notice.\(feature.id)."
         eligible = store.object(forKey: prefix + "upgrade") as? Bool == true
         startedAt = store.object(forKey: prefix + "startedAt") as? Date
@@ -54,7 +46,7 @@ private struct NoticeState {
         if let date = other.startedAt { startedAt = min(date, startedAt ?? date) }
     }
 
-    func persist(_ feature: FeatureNotice, in store: NoticeStorage) {
+    func persist(_ feature: FeatureNotice, in store: SettingsStorage) {
         let existing = Self(feature, in: store)
         let prefix = "notice.\(feature.id)."
         if eligible && !existing.eligible { store.set(true, forKey: prefix + "upgrade") }
@@ -97,7 +89,7 @@ private struct NoticeState {
     private let version: String?
     private let legacyVersion: String?
     private let catalog: [FeatureNotice]
-    private let cloud: () -> NoticeStorage?
+    private let cloud: () -> SettingsStorage?
     private let now: () -> Date
     private var active = false
     private var visibleIDs: Set<String> = []
@@ -105,7 +97,7 @@ private struct NoticeState {
 
     init(defaults: UserDefaults, version: String?, legacyVersion: String? = nil,
          catalog: [FeatureNotice] = FeatureNotice.catalog, preferences: UserDefaults? = nil,
-         cloud: @escaping () -> NoticeStorage?,
+         cloud: @escaping () -> SettingsStorage?,
          now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
         self.preferences = preferences ?? defaults
@@ -127,7 +119,7 @@ private struct NoticeState {
         recordLaunch(in: defaults, current: version, fallback: legacyVersion)
     }
 
-    private func register(from previous: String, through current: String, in store: NoticeStorage, syncedOnly: Bool) {
+    private func register(from previous: String, through current: String, in store: SettingsStorage, syncedOnly: Bool) {
         for feature in catalog where feature.introduced(after: previous, through: current) {
             if syncedOnly && feature.sync == .local { continue }
             var state = NoticeState(feature, in: store)
@@ -136,7 +128,7 @@ private struct NoticeState {
         }
     }
 
-    private func recordLaunch(in store: NoticeStorage, current: String, fallback: String? = nil, syncedOnly: Bool = false) {
+    private func recordLaunch(in store: SettingsStorage, current: String, fallback: String? = nil, syncedOnly: Bool = false) {
         let saved = store.object(forKey: versionKey) as? String
         if let saved, AppStoreUpdate.compareVersions(saved, current) != .orderedAscending { return }
         // Persist every crossed feature before advancing the version, including currently hidden entries.
