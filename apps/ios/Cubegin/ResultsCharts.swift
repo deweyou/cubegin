@@ -20,6 +20,7 @@ enum ResultsChartMode: String, CaseIterable, Sendable {
 }
 
 struct StatisticsCardSection<Card: View>: View {
+    @Environment(\.appText) private var appText
     let title: String
     @ViewBuilder var card: Card
 
@@ -27,7 +28,7 @@ struct StatisticsCardSection<Card: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.headline)
-                .foregroundStyle(Color(uiColor: .label))
+                .foregroundStyle(appText)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.leading, 16)
             card
@@ -54,6 +55,7 @@ struct ResultsChartFilters: Equatable, Sendable {
 }
 
 struct ResultsCharts: View {
+    @Environment(\.appText) private var appText
     let solves: [Solve]
     let tracksVisibility: Bool
     let onViewed: (ResultsChartMode) -> Void
@@ -209,7 +211,7 @@ struct ResultsCharts: View {
             } label: {
                 menuLabel(activeRange.title(language))
             }
-            .tint(.primary)
+            .tint(appText)
             .accessibilityIdentifier("charts.range")
             .disabled(rangeCounts == nil)
 
@@ -233,7 +235,7 @@ struct ResultsCharts: View {
                 } label: {
                     menuLabel(averagesTitle)
                 }
-                .tint(.primary)
+                .tint(appText)
                 .accessibilityLabel(averagesTitle)
                 .accessibilityValue(showsAllAverages ? language.text("全部", "All") : "")
                 .accessibilityIdentifier("charts.average")
@@ -246,7 +248,7 @@ struct ResultsCharts: View {
         HStack(spacing: 5) {
             Text(title)
             Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
         }
         .lineLimit(1)
         .foregroundStyle(.primary)
@@ -257,7 +259,7 @@ struct ResultsCharts: View {
         if data.bins.isEmpty {
             Text(language.text("暂无有效成绩", "No valid times"))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
         } else {
             let highlightedID = selectedDistributionBin ?? data.bins.first { $0.count == data.peak }?.id
             let labelFont = UIFont.monospacedDigitSystemFont(
@@ -284,17 +286,17 @@ struct ResultsCharts: View {
                                 .font(Font(labelFont))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(width: labelWidth, alignment: .leading)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.appSecondary)
                             HStack(spacing: 6) {
                                 GeometryReader { geometry in
                                     HStack(spacing: 6) {
                                         RoundedRectangle(cornerRadius: 3)
-                                            .fill(Color.accentColor.opacity(isHighlighted ? 0.72 : 0.32))
+                                            .fill(Color.blue.opacity(isHighlighted ? 0.72 : 0.32))
                                             .frame(width: geometry.size.width * CGFloat(bin.count) / CGFloat(data.peak),
                                                    height: min(14, distributionLineHeight * 0.64))
                                         Text(count)
                                             .fixedSize()
-                                            .foregroundStyle(isHighlighted ? .primary : .secondary)
+                                            .foregroundStyle(isHighlighted ? .appPrimary : .appSecondary)
                                     }
                                     .frame(maxHeight: .infinity, alignment: .leading)
                                 }
@@ -433,7 +435,7 @@ struct StatisticsSharePlot: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(mode.title(language)).font(.subheadline.weight(.semibold))
                 Spacer(minLength: 8)
-                Text(charts.range.title(language)).font(.caption2).foregroundStyle(.secondary)
+                Text(charts.range.title(language)).font(.caption2).foregroundStyle(.appSecondary)
             }
             switch mode {
             case .trend:
@@ -443,17 +445,17 @@ struct StatisticsSharePlot: View {
                 if charts.distribution.bins.isEmpty {
                     Text(language.text("暂无有效成绩", "No valid times"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                 } else {
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
                         ForEach(charts.distribution.bins) { bin in
                             GridRow {
                                 Text(bin.label(locale))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.appSecondary)
                                     .fixedSize()
                                 GeometryReader { geometry in
                                     Capsule()
-                                        .fill(Color.accentColor.opacity(bin.count == charts.distribution.peak ? 0.8 : 0.36))
+                                        .fill(Color.blue.opacity(bin.count == charts.distribution.peak ? 0.8 : 0.36))
                                         .frame(width: geometry.size.width * CGFloat(bin.count) / CGFloat(charts.distribution.peak))
                                 }
                                 .frame(height: 6)
@@ -497,7 +499,7 @@ private struct TrendChart: View {
             if !data.bands.isEmpty && !data.averages.isEmpty {
                 Text(language.text("曲线按段汇总", "Lines aggregated"))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
             }
         }
         .accessibilityIdentifier("charts.legend")

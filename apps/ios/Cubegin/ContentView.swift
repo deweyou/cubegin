@@ -12,6 +12,9 @@ enum TimerTypography {
 }
 
 struct ContentView: View {
+    @Environment(\.appSecondary) private var appSecondary
+    @Environment(\.timerPressColors) private var pressColors
+    @Environment(\.timerDigits) private var timerDigits
     @Bindable var model: TimerModel
     let isTimerSelected: Bool
     @Binding var screenshotSolveID: Solve.ID?
@@ -45,13 +48,13 @@ struct ContentView: View {
         (model.hasSettledPress && model.isTouchReady) || isInTimerCancelZone
     }
     private var timerPressColor: Color? {
-        if isInTimerCancelZone { return .red }
-        return Self.pressColor(for: model, delayTenths: startDelayTenths)
+        if isInTimerCancelZone { return pressColors.holding }
+        return Self.pressColor(for: model, delayTenths: startDelayTenths, colors: pressColors)
     }
 
-    static func pressColor(for model: TimerModel, delayTenths: Int) -> Color? {
-        if model.isReady { return .green }
-        return model.isPressing && delayTenths > 0 ? .red : nil
+    static func pressColor(for model: TimerModel, delayTenths: Int, colors: TimerPressColors) -> Color? {
+        if model.isReady { return colors.ready }
+        return model.isPressing && delayTenths > 0 ? colors.holding : nil
     }
     @State private var showsProjectList = false
     @State private var assistScramble: AssistScramble?
@@ -367,7 +370,7 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .padding(.leading, 10)
                     .frame(width: 44, height: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -386,7 +389,7 @@ struct ContentView: View {
         Text(isInTimerCancelZone ? language.text("松开取消", "Release to cancel")
              : language.text("上滑到这里取消", "Slide here to cancel"))
             .font(.headline)
-            .foregroundStyle(isInTimerCancelZone ? Color.red : Color.secondary)
+            .foregroundStyle(isInTimerCancelZone ? Color.red : appSecondary)
             .padding(.top, isDuoOuterDisplay ? 32 : 20)
             .frame(maxWidth: .infinity)
             .frame(minHeight: Self.cancelZoneHeight, alignment: .top)
@@ -909,13 +912,13 @@ struct ContentView: View {
             VStack(alignment: alignment, spacing: 0) {
                 Text(verbatim: title)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.primary.opacity(0.42))
+                    .foregroundStyle(.appSecondary)
                     .frame(height: rowHeight)
                     .offset(y: 4)
                 ForEach(values.indices, id: \.self) { index in
                     Text(verbatim: values[index])
                         .font(valueFont.monospacedDigit())
-                        .foregroundStyle(Color.primary.opacity(0.60 - 0.06 * Double(index)))
+                        .foregroundStyle(index == 0 ? .appPrimary : .appSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .frame(height: rowHeight)
@@ -1042,7 +1045,7 @@ struct ContentView: View {
             if isPreparingScramble {
                 if showsGenerating {
                     Text(language.text("生成中…", "Generating…"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                 }
             } else if model.relayScrambles == nil {
                 if let scramble = model.scramble, model.mode == .standard,
@@ -1114,7 +1117,7 @@ struct ContentView: View {
                         .font(.footnote)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                         .alignmentGuide(.bottom) { $0[.top] - 6 }
                         .accessibilityHidden(true)
                 }
@@ -1156,7 +1159,7 @@ struct ContentView: View {
         } else {
             language.text("开始计时", "Start timer")
         }
-        let color = timerPressColor ?? .primary
+        let color = timerPressColor ?? timerDigits
         let crown = !showsTimingLayout && !model.isPressing && model.lastSolve?.resultSeconds != nil
             ? model.lastSolveCelebration?.crownKind : nil
         return TimelineView(.animation(minimumInterval: displayDuringSolve == .seconds ? 0.1 : 0.03,
@@ -1174,7 +1177,7 @@ struct ContentView: View {
                         timerText(readout, crown: crown)
                         Text(multiTime)
                             .font(.system(size: fontSize * 0.31, weight: .medium, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                     }
                     .accessibilityElement(children: .ignore)
                 } else {
@@ -1286,7 +1289,7 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 16))
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(.appSecondary)
                             .modifier(CompactControlTarget(minimumWidth: compactControlSize,
                                                            horizontalOffset: leadingOffset - 2 * offsetStep, visualScale: 0.82))
                     }
@@ -1302,7 +1305,7 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "party.popper")
                                 .font(.system(size: 16))
-                                .foregroundStyle(Color.secondary)
+                                .foregroundStyle(.appSecondary)
                                 .modifier(CompactControlTarget(minimumWidth: compactControlSize,
                                                                horizontalOffset: leadingOffset - 3 * offsetStep, visualScale: 0.74))
                         }
@@ -1514,7 +1517,7 @@ struct ContentView: View {
                 .minimumScaleFactor(0.75)
         } icon: {
             Image(systemName: "trophy.fill")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
         }
         .font(.footnote.weight(.semibold))
         .padding(.horizontal, 11)
@@ -1725,6 +1728,7 @@ private struct LandscapeScrambleLayout: Layout {
 }
 
 struct TimerPenaltyLabel: View {
+    @Environment(\.appSecondary) private var appSecondary
     let title: String
     let selected: Bool
     let minimumWidth: CGFloat
@@ -1735,7 +1739,7 @@ struct TimerPenaltyLabel: View {
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .foregroundStyle(selected ? Color.accentColor : appSecondary)
             .modifier(CompactControlTarget(minimumWidth: minimumWidth, horizontalOffset: horizontalOffset))
     }
 }
@@ -1974,6 +1978,7 @@ private struct ScoreCelebration {
 }
 
 private struct TimerSummary: View {
+    @Environment(\.appText) private var appText
     enum TextSize { case compact, large }
 
     let model: TimerModel
@@ -2100,11 +2105,11 @@ private struct TimerSummary: View {
                      id: String, fontSize: CGFloat, height: CGFloat,
                      celebrationMotion: CelebrationScoreMotion? = nil) -> some View {
         let motion = celebrationMotion ?? .rest
-        let color = celebrationMotion == nil ? Color.primary : resultBestColor(for: colorScheme)
+        let color = celebrationMotion == nil ? appText : resultBestColor(for: colorScheme)
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
             if let title {
                 Text("\(title):")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .fixedSize(horizontal: true, vertical: false)
             }
             Text(value)
@@ -2682,7 +2687,7 @@ struct EventSelectionPanel: View {
                 Spacer()
                 Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
@@ -2729,7 +2734,7 @@ struct CapsuleSegmentButton: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? .primary : .secondary)
+                .foregroundStyle(isSelected ? .appPrimary : .appSecondary)
                 .fixedSize()
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
@@ -2744,9 +2749,10 @@ struct CapsuleSegmentButton: View {
 }
 
 struct AppBackground: View {
+    @Environment(\.appPalette) private var palette
     var body: some View {
         LinearGradient(
-            colors: [Color.cyan.opacity(0.14), Color(.systemBackground), Color.indigo.opacity(0.12)],
+            colors: palette.background,
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )

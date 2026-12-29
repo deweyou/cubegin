@@ -285,7 +285,7 @@ struct ResultsImportView: View {
                     .accessibilityIdentifier("settings.import.dctimerBackupPath")
                 }
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 .padding(.vertical, 12)
 
                 cardRowButton {
@@ -484,7 +484,7 @@ private struct DCTimerSkipSummary: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
             }
@@ -510,7 +510,7 @@ private struct DCTimerSkipSummary: View {
                 }
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
                 .padding(.bottom, 16)
             }
         }
@@ -521,7 +521,7 @@ private struct DCTimerSkipSummary: View {
             ForEach(reasons) { reason in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(reason.title).font(.subheadline.weight(.semibold))
-                    Text(reason.detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(reason.detail).font(.subheadline).foregroundStyle(.appSecondary)
                         .accessibilityIdentifier("dctimer.reason.\(reason.id)")
                 }
             }
@@ -617,6 +617,7 @@ private struct DCTimerImportPreview: View {
                             Text(option.title(in: language)).tag(Optional(option))
                         }
                     }
+                    .modifier(PalettePickerStyle())
                     .accessibilityIdentifier("dctimer.destination")
                     .paddedCardRow()
                     .overlay {
@@ -733,7 +734,7 @@ private struct DCTimerImportPreview: View {
                             }
                         }
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -760,7 +761,7 @@ private struct DCTimerImportPreview: View {
                     VStack(alignment: .trailing, spacing: 3) {
                         Text(training.group(in: language))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                         Text(training.title(in: language))
                     }
                     .multilineTextAlignment(.trailing)

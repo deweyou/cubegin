@@ -281,6 +281,8 @@ enum FeatureUse: Equatable {
     case resultsMoved(ResultMoveScope)
     case chartSelected(ResultsChartMode), chartViewed(ResultsChartMode)
     case dctimerImportUndone
+    case appPaletteOpened, puzzlePaletteOpened
+    case puzzlePaletteSaved(PuzzleFamily, isDefault: Bool)
     case settingChanged(from: FeatureSettingValue, to: FeatureSettingValue)
     case syncRequested(isRetry: Bool)
     case resultsCleared(ClearResultsScope)
@@ -319,6 +321,13 @@ enum FeatureUse: Equatable {
             ["feature": "statistics_chart", "action": "view", "chart_type": mode.rawValue]
         case .dctimerImportUndone:
             ["feature": "dctimer_import", "action": "undo"]
+        case .appPaletteOpened:
+            ["feature": "settings", "action": "open", "setting": "app_palette"]
+        case .puzzlePaletteOpened:
+            ["feature": "settings", "action": "open", "setting": "puzzle_palette"]
+        case .puzzlePaletteSaved(let family, let isDefault):
+            ["feature": "settings", "action": isDefault ? "reset" : "save", "setting": "puzzle_palette",
+             "puzzle_family": family.rawValue]
         case .settingChanged(let previous, let current):
             ["feature": "settings", "action": "change", "setting": current.key,
              "setting_value": current.value, "previous_value": previous.value]
@@ -340,6 +349,7 @@ enum ResultMoveScope: String {
 
 enum FeatureSettingValue: Equatable {
     case multiBlindVoice(Bool), announcementVoice(InspectionVoice)
+    case palette(AppPalette)
     case theme(AppTheme), language(AppLanguage?), iCloudSync(Bool)
     case keepScreenOn(Bool), entryMethod(SolveEntryMethod), solveConfirmation(SolveConfirmationMode), display(TimerDisplay), haptics(Bool)
     case startDelay(Int), inspection(Bool), trainingInspection(Bool), inspectionVoice(InspectionVoice)
@@ -349,6 +359,7 @@ enum FeatureSettingValue: Equatable {
         switch self {
         case .multiBlindVoice: "multi_blind_voice"
         case .announcementVoice: "announcement_voice"
+        case .palette: "app_palette"
         case .theme: "theme"
         case .language: "language"
         case .iCloudSync: "icloud_sync"
@@ -368,6 +379,7 @@ enum FeatureSettingValue: Equatable {
 
     var value: String {
         switch self {
+        case .palette(let palette): palette.rawValue
         case .theme(let theme): theme.rawValue
         case .language(let language): language?.rawValue ?? "system"
         case .entryMethod(let method): method.rawValue

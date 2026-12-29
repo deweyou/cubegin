@@ -5,6 +5,10 @@
 单测使用固定输入、隔离存储和可控时间。UI 测试使用稳定的可访问性标识、条件等待
 和独立的成绩文件。涉及视觉或设备交互的改动，在 PR 中记录验证方式和结果。
 
+用 `testSyncedPaletteWaitsUntilLeavingTimer` 在模拟器隔离偏好中模拟 iCloud 写入，验证计时首页不变色，切换到设置时采用最新值，设置页立即响应新值，手动改色后返回计时页沿用新色。未切走就退出时，重启采用已同步的值。双设备验证时，在首页和多人 PK 计时期间从另一台设备修改配色及明暗偏好，检查离开计时页后生效。启动动画不等待同步。
+
+用 `AppPaletteTests` 和 `SolveFlowTests/testAppColors` 检查六套预设主题、计时数字预览和重启后的主题保留。竖屏检查六枚圆形色卡在底部排成一行，只有选中项带对勾，触控区至少 44 × 44 pt，预览区的项目图标、打乱公式、读数和平均成绩随主题变化。横屏检查侧边导航不遮挡选项。切换明暗外观，确认文字、单色图标和设置选项随主题更新，次要文字清晰可读。经典蓝和黑白保留系统主文字色。用 `testPickerTintAfterChangingPalette` 在薰衣草紫下重启，依次选择经典蓝、薄荷绿、暖橙和黑白。返回设置时核对外观、语言、成绩产生方式和计时器时间显示的选项值与箭头。「界面配色」右侧色卡随选择和明暗模式更新，VoiceOver 可读出主题名。其他右侧文字选项值使用次要文字色，保留选择器的双箭头和跳转入口的单箭头。核对成绩序号、日期、未选中的平均选项和计时页最近成绩。用 `testPresetColorsKeepPressFeedback` 检查樱花粉和薄荷绿主题下的起停，确认按住和就绪时只改变读数颜色，数字位置不变。在浅色和深色下对照预览、普通计时和多人 PK，检查按下变红、就绪变绿，确认打乱图和统计图表配色不变。用薄荷绿和樱花粉对比待机、按住和就绪读数。切到暖橙主题，检查成绩确认面板的判罚选中前后、确认和删除按钮在明暗模式下是否清晰。
+
 语言测试见 `AppLanguageTests` 和 `SolveFlowTests/testLanguageCanReturnToFollowingTheSystem`。在「设置 → 通用 → 语言」依次切换繁体中文、日语、韩语、简体中文，检查设置和成绩标签即时更新，再切回跟随系统并更改系统语言重启。检查三份翻译表的键和参数数量一致。
 
 App 单测位于 `CubeginTests/`，通过正式工程的 `CubeginApp` scheme 执行。覆盖
@@ -365,6 +369,8 @@ xcrun devicectl device process launch --device <UDID> --terminate-existing -- \
 
 - 切入工具页，进入 PK，分别测试零轮退出、完成指定轮次、提前结算和无限轮次手动结束。每局一次 `start`，零轮退出只报 `abandon`，有战报时只报一次 `settle`。再来一局记录 `source=replay`，返回设置、保存重试和查看历史不增加结算数。
 - 分别从当前战报、历史战报、单次、平均和统计发起分享并取消。核对 `share/request` 的来源和次数。相册写入失败不报 `save_image`。检查 PK 读写异常分类和双向打乱图的 `diagram_source`。
+- 从设置分别进入界面配色和魔方配色，检查各有一次 `feature_used`，其中 `feature=settings`、`action=open`、`setting` 分别为 `app_palette` 和 `puzzle_palette`。切换主题只记一次 `change`，重复点选不增加事件。
+- 魔方配色中选 N 阶魔方，直接完成、换色后取消均不记录保存。换色后完成记录一次 `save`。恢复默认后先取消，再重新恢复默认并完成，只记录一次 `reset`。核对两次写入均为 `setting=puzzle_palette`、`puzzle_family=cube`，参数无面名、RGB 和配色明细。
 - 切换成绩确认方式，核对每次变更各有一条 `feature_used`，其中 `feature=settings`、`action=change`、`setting=solve_confirmation`，`previous_value` 和 `setting_value` 对应 `auto_save`、`prompt` 或 `minimal`。重复点选和云端回写不产生变更事件。弹窗确认成功每次只报一条 `solve_saved`，等待确认、放弃和保存失败均不报。
 - 保存两类连拧及多盲，核对 `solve_saved` 的项目及录入方式。分别切换多盲报时与声音，检查改前、改后值，重复试听同一声音不应产生变更事件。
 

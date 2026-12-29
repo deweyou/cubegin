@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct MatchReport: View {
+    @Environment(\.appText) private var appText
+    @Environment(\.appPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,7 +57,7 @@ struct MatchReport: View {
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryButton()
                     .frame(maxWidth: 600)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
@@ -127,12 +129,12 @@ struct MatchReport: View {
         VStack(spacing: 2) {
             Text(event)
                 .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(scheme == .dark ? Color.primary : Color(red: 0.17, green: 0.24, blue: 0.46))
+                .foregroundStyle(scheme == .light && palette == .blue ? Color(red: 0.17, green: 0.24, blue: 0.46) : appText)
                 .tracking(0.6)
                 .transformEffect(CGAffineTransform(a: 1, b: 0, c: -0.08, d: 1, tx: 1.2, ty: 0))
             Text(subtitle)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.appSecondary)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -183,7 +185,7 @@ struct MatchReport: View {
     private func rankingRows(large: Bool, sharing: Bool = false) -> some View {
         rankingRow(nil, large: large, sharing: sharing)
             .font(sharing ? .caption2 : .caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.appSecondary)
             .frame(minHeight: sharing ? 24 : (large ? 42 : 34))
         ForEach(standings, id: \.player) { entry in
             Divider()
@@ -215,7 +217,7 @@ struct MatchReport: View {
         let scoreFont = entry == nil ? valueFont : valueFont.weight(.semibold)
         let mean = Text(entry.map { time($0.average) } ?? language.text("平均成绩", "Average"))
             .font(byWins ? valueFont : scoreFont)
-            .foregroundStyle(entry?.average == nil ? Color.secondary : Color.primary)
+            .foregroundStyle(entry?.average == nil ? .appSecondary : .appPrimary)
             .frame(maxWidth: .infinity)
         let wins = Text(entry.map { String($0.wins) } ?? language.text("胜场", "Wins"))
             .font(byWins ? scoreFont : valueFont)
@@ -232,7 +234,7 @@ struct MatchReport: View {
                         } else {
                             Text(entry.rank.map { "#\($0)" } ?? "–")
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.appSecondary)
                         }
                     }
                     .frame(width: named ? 18 : (large ? 35 : 25), alignment: .leading)
@@ -250,7 +252,7 @@ struct MatchReport: View {
             }
             Text(entry.map { time($0.best) } ?? language.text("最快单次", "Best"))
                 .font(valueFont)
-                .foregroundStyle(entry?.best == nil ? Color.secondary : Color.primary)
+                .foregroundStyle(entry?.best == nil ? .appSecondary : .appPrimary)
                 .frame(maxWidth: .infinity)
             if !byWins { wins }
         }
@@ -297,7 +299,7 @@ struct MatchReport: View {
             }
         }
         .font(sharing ? .caption2 : .caption.weight(.medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.appSecondary)
         .frame(minHeight: sharing ? 24 : (spacious ? 42 : 34))
         ForEach(indices, id: \.self) { index in
             Divider()
@@ -305,7 +307,7 @@ struct MatchReport: View {
             let winners = MatchTimer.fastestPlayers(in: timers)
             HStack(spacing: 7) {
                 Text("#\(index + 1)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 28)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.appSecondary).frame(width: 28)
                 ForEach(timers.indices, id: \.self) { player in
                     let timer = timers[player]
                     let won = winners.contains(player + 1)
@@ -313,15 +315,15 @@ struct MatchReport: View {
                     Group {
                         if timer.penalty == .dnf {
                             VStack(spacing: 1) {
-                                Text("DNF").foregroundStyle(.secondary)
-                                Text(value).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                Text("DNF").foregroundStyle(.appSecondary)
+                                Text(value).font(.caption2.monospacedDigit()).foregroundStyle(.appSecondary)
                             }
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("DNF (\(value))")
                         } else {
                             Text(value + (timer.penalty == .plusTwo ? "+" : ""))
                                 .fontWeight(won ? .semibold : .medium)
-                                .foregroundStyle(won ? resultBestColor(for: scheme) : Color.primary)
+                                .foregroundStyle(won ? resultBestColor(for: scheme) : (sharing ? Color.primary : appText))
                         }
                     }
                     .frame(maxWidth: .infinity)

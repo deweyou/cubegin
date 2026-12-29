@@ -6,7 +6,6 @@ import CloudKit
 struct CubeginApp: App {
     @UIApplicationDelegateAdaptor(CubeginAppDelegate.self) private var delegate
     @AppStorage(AppLanguage.preferenceKey) private var languageOverride = AppLanguage.systemPreference
-    @AppStorage(AppTheme.preferenceKey) private var theme = AppTheme.system
     @State private var hasFinishedLaunch = false
 #if DEBUG && targetEnvironment(simulator)
     @State private var previewsScoreShare = ProcessInfo.processInfo.arguments.contains("-cubegin-preview-score-share")
@@ -18,9 +17,9 @@ struct CubeginApp: App {
         WindowGroup {
             rootView
                 .modifier(PuzzleColorPreferences())
+                .modifier(AppColorPreferences())
                 .environment(\.locale, AppLanguage.resolve(languageOverride).locale)
                 .dynamicTypeSize(.large)
-                .preferredColorScheme(theme.colorScheme)
                 .scrollIndicators(.hidden)
                 .task { SettingsSync.refresh() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -330,7 +329,8 @@ extension NSUbiquitousKeyValueStore: SettingsStorage {}
 @MainActor
 enum SettingsSync {
     private static let keys = [
-        AppLanguage.preferenceKey, AppTheme.preferenceKey, TimerModel.startDelayKey,
+        AppLanguage.preferenceKey, AppTheme.preferenceKey, AppPalette.key,
+        TimerModel.startDelayKey,
         TimerModel.keepTimerScreenOnKey, TimerModel.inspectionKey, TimerModel.trainingInspectionKey,
         TimerModel.inspectionVoiceKey, MultiBlind.voiceKey,
         InspectionVoice.voiceKey, InspectionVoice.inspectionEnabledKey, InspectionVoice.multiBlindEnabledKey,
@@ -382,8 +382,10 @@ enum SettingsSync {
         FeatureNotices.shared.refresh(accountChanged: reason == NSUbiquitousKeyValueStoreAccountChange)
     }
 
-    static func savePalette(_ palette: PuzzlePalette) {
+    static func savePalette(_ palette: PuzzlePalette, replacing original: PuzzlePalette) {
+        guard palette != original, palette.conflict?.blocksSave != true else { return }
         savePalette(palette, defaults: .standard, cloud: isEnabled ? NSUbiquitousKeyValueStore.default : nil)
+        AppTelemetry.record(.featureUsed(.puzzlePaletteSaved(palette.family, isDefault: palette == PuzzlePalette(palette.family))))
     }
 
     static func savePalette(_ palette: PuzzlePalette, defaults: UserDefaults, cloud: SettingsStorage?) {

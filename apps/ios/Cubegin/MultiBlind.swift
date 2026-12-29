@@ -252,7 +252,7 @@ struct CubeCountControl: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(String(count))
-                    if field == .solved { Text("/ \(range.upperBound)").foregroundStyle(.secondary) }
+                    if field == .solved { Text("/ \(range.upperBound)").foregroundStyle(.appSecondary) }
                 }
                 .font(field == .attempted ? .headline : .title3.weight(.medium))
                 .monospacedDigit()
@@ -296,6 +296,7 @@ struct CubeCountControl: View {
 }
 
 struct MultiBlindSheet: View {
+    @Environment(\.appText) private var appText
     let seconds: Double
     let attempted: Int
     var discard: (() -> Void)?
@@ -340,13 +341,13 @@ struct MultiBlindSheet: View {
                     .frame(maxWidth: 360)
                     HStack(spacing: 10) {
                         Text(result.penalty == nil ? language.text("得分 %@", "Points: %@", "\(result.points)") : "DNF")
-                            .foregroundStyle(result.penalty == nil ? Color.primary : Color.red)
+                            .foregroundStyle(result.penalty == nil ? appText : Color.red)
                         if penalties > 0 {
                             Text("·").foregroundStyle(.tertiary)
                             Text(MultiBlind.time(result.adjusted(seconds)))
                                 .accessibilityIdentifier("multi.adjusted")
                             Text(language.text("+%@ 秒", "+%@s", "\(penalties * 2)"))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.appSecondary)
                                 .font(.subheadline)
                         }
                     }
@@ -446,6 +447,7 @@ struct MultiBlindSummary: View {
 }
 
 struct MultiBlindRankings: View {
+    @Environment(\.appText) private var appText
     let entries: [MultiBlind.Entry]
     let language: AppLanguage
     var openSolve: ((Solve.ID) -> Void)?
@@ -459,7 +461,7 @@ struct MultiBlindRankings: View {
                 Text(language.text("还原", "Solved"))
             }
             .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.appSecondary)
             .padding(.bottom, 6)
             ForEach(entries) { entry in
                 if let openSolve {
@@ -488,7 +490,7 @@ struct MultiBlindRankings: View {
             }
         }
         .font((openSolve == nil ? Font.caption : .subheadline).monospacedDigit())
-        .foregroundStyle(entry.rank == 1 ? resultBestColor(for: colorScheme) : Color.primary)
+        .foregroundStyle(entry.rank == 1 ? resultBestColor(for: colorScheme) : appText)
     }
 
     private func rankColumns(_ rank: String, time: String, points: String,

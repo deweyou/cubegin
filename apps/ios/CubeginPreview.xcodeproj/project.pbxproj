@@ -37,7 +37,9 @@ MATCHTIMER = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path
 MATCHREPORT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchReport.swift; sourceTree = "<group>"; };
 MATCHHISTORY = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchHistory.swift; sourceTree = "<group>"; };
 FACECOLORPICKER = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceColorPicker.swift; sourceTree = "<group>"; };
+APPCOLORS = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppColors.swift; sourceTree = "<group>"; };
 FACECOLORPICKERBUILD = {isa = PBXBuildFile; fileRef = FACECOLORPICKER; };
+APPCOLORSBUILD = {isa = PBXBuildFile; fileRef = APPCOLORS; };
 PUZZLECOLORS = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PuzzleColors.swift; sourceTree = "<group>"; };
 PUZZLECOLORSBUILD = {isa = PBXBuildFile; fileRef = PUZZLECOLORS; };
 INLINESETTINGS = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineAssistSettings.swift; sourceTree = "<group>"; };
@@ -75,9 +77,9 @@ HANT = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "
 JA = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
 KO = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
 LOCALIZEDBUILD = {isa = PBXBuildFile; fileRef = LOCALIZED; };
-SRC = {isa = PBXGroup; path = Cubegin; children = (F0,PLISTTEXT,LOCALIZED,TELEMETRY,POLICY,CHANGELOG,CHANGELOGZH,NOTICE,APPUPDATE,F1,F2,RESULTSSYNC,RESULTSDATABASE,F3,RELAY,MULTIBLIND,MANUALSOLVE,ASSIST,INLINESETTINGS,PUZZLECOLORS,FACECOLORPICKER,TABS,MATCHTIMER,MATCHREPORT,MATCHHISTORY,SOLVESHARE,FEEDBACK,DCIMPORT,CHARTS,LAUNCH,ASSETS,INSPECTIONAUDIO,LAUNCHSCREEN); sourceTree = "<group>"; };
+SRC = {isa = PBXGroup; path = Cubegin; children = (F0,PLISTTEXT,LOCALIZED,TELEMETRY,POLICY,CHANGELOG,CHANGELOGZH,NOTICE,APPUPDATE,F1,F2,RESULTSSYNC,RESULTSDATABASE,F3,RELAY,MULTIBLIND,MANUALSOLVE,ASSIST,INLINESETTINGS,PUZZLECOLORS,FACECOLORPICKER,APPCOLORS,TABS,MATCHTIMER,MATCHREPORT,MATCHHISTORY,SOLVESHARE,FEEDBACK,DCIMPORT,CHARTS,LAUNCH,ASSETS,INSPECTIONAUDIO,LAUNCHSCREEN); sourceTree = "<group>"; };
 PRODUCTS = {isa = PBXGroup; children = (APP); name = Products; sourceTree = "<group>"; };
-SOURCES = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0,TELEMETRYBUILD,B1,B2,RESULTSSYNCBUILD,RESULTSDATABASEBUILD,B3,RELAYBUILD,MULTIBLINDBUILD,MANUALSOLVEBUILD,ASSISTBUILD,INLINESETTINGSBUILD,PUZZLECOLORSBUILD,FACECOLORPICKERBUILD,TABSBUILD,MATCHTIMERBUILD,MATCHREPORTBUILD,MATCHHISTORYBUILD,SOLVESHAREBUILD,NOTICEBUILD,APPUPDATEBUILD,FEEDBACKBUILD,DCIMPORTBUILD,CHARTSBUILD,LAUNCHBUILD); runOnlyForDeploymentPostprocessing = 0; };
+SOURCES = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B0,TELEMETRYBUILD,B1,B2,RESULTSSYNCBUILD,RESULTSDATABASEBUILD,B3,RELAYBUILD,MULTIBLINDBUILD,MANUALSOLVEBUILD,ASSISTBUILD,INLINESETTINGSBUILD,PUZZLECOLORSBUILD,FACECOLORPICKERBUILD,APPCOLORSBUILD,TABSBUILD,MATCHTIMERBUILD,MATCHREPORTBUILD,MATCHHISTORYBUILD,SOLVESHAREBUILD,NOTICEBUILD,APPUPDATEBUILD,FEEDBACKBUILD,DCIMPORTBUILD,CHARTSBUILD,LAUNCHBUILD); runOnlyForDeploymentPostprocessing = 0; };
 FRAMEWORKS = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 RESOURCES = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (PLISTTEXTBUILD,LOCALIZEDBUILD,POLICYBUILD,CHANGELOGBUILD,CHANGELOGZHBUILD,ASSETSBUILD,INSPECTIONAUDIOBUILD,LAUNCHSCREENBUILD); runOnlyForDeploymentPostprocessing = 0; };
 TARGET = {isa = PBXNativeTarget; buildConfigurationList = TCL; buildPhases = (SOURCES,FRAMEWORKS,RESOURCES); buildRules = (); dependencies = (); name = CubeginPreview; packageProductDependencies = (); productName = cubegin; productReference = APP; productType = "com.apple.product-type.application"; };

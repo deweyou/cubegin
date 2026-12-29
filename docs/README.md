@@ -11,7 +11,7 @@ Cubegin is a speedcubing timer and training project. It includes a native iPhone
 
 ## iPhone and iPad app
 
-Time solves or enter results manually, practice with event and training scrambles, and track results by group. View rolling averages and charts, review each group’s event before importing DCTimer results, and sync results and groups across devices with iCloud. Tap ✨ on the timer to choose from the solution methods available for the current puzzle. The app uses SwiftUI and supports iOS and iPadOS 26 or later. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, and Korean.
+Time solves or enter results manually, practice with event and training scrambles, and track results by group. View rolling averages and charts, review each group’s event before importing DCTimer results, and sync results and groups across devices with iCloud. Tap ✨ on the timer to choose from the solution methods available for the current puzzle. Choose from six themes for text, monochrome icons, timer digits, and backgrounds. The app uses SwiftUI and supports iOS and iPadOS 26 or later. The interface is available in Simplified Chinese, Traditional Chinese, English, Japanese, and Korean.
 
 Open **Tools → Multiplayer** to race with two to four players on one device. Each player times the same scramble independently. Rank by average time or rounds won, share the report, and swipe left on a match in Match History to delete it. With iCloud sync on, existing matches, new matches, and deletions sync across your devices. Temporary nicknames are never saved.
 

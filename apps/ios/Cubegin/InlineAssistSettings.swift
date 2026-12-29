@@ -206,7 +206,7 @@ private struct InlineAssistEditor: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(language.text("解法", "Method"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.appSecondary)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
                 VStack(spacing: 0) {
@@ -223,7 +223,7 @@ private struct InlineAssistEditor: View {
                     HStack {
                         Text(draft.usesBottomFace ? language.text("底色", "Bottom color") : language.text("显示方向", "Faces"))
                             .fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.appSecondary)
                         Spacer()
                         if !draft.usesBottomFace {
                             let all = draft.selected.count == draft.order.count
@@ -316,7 +316,7 @@ private struct InlineAssistEditor: View {
         } label: {
             Text(face)
                 .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                .foregroundStyle(selected ? .primary : .secondary)
+                .foregroundStyle(selected ? .appPrimary : .appSecondary)
                 .averageResultTileStyle(highlightColor: color, highlightOpacity: opacity)
                 .overlay {
                     if selected {

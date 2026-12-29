@@ -2335,21 +2335,22 @@ struct TimerModelTests {
 
     @Test func pressColorFollowsDelayAndReadiness() async throws {
         try await withFixture { fixture in
+            let colors = TimerPressColors(digits: Color(faceRGB: 0xff0000), scheme: .light)
             let model = fixture.model()
             model.refresh()
             try await waitForGeneration(model)
             model.press(.touch, delayTenths: 0, minimumHold: .milliseconds(250))
-            #expect(ContentView.pressColor(for: model, delayTenths: 0) == nil)
+            #expect(ContentView.pressColor(for: model, delayTenths: 0, colors: colors) == nil)
             try await waitUntil { model.isReady }
-            #expect(ContentView.pressColor(for: model, delayTenths: 0) == .green)
+            #expect(ContentView.pressColor(for: model, delayTenths: 0, colors: colors) == colors.ready)
             model.cancelPress()
 
             model.press(.touch, delayTenths: 3, minimumHold: .milliseconds(250))
-            #expect(ContentView.pressColor(for: model, delayTenths: 3) == .red)
+            #expect(ContentView.pressColor(for: model, delayTenths: 3, colors: colors) == colors.holding)
             model.cancelPress()
 
             model.press(.touch, delayTenths: 0)
-            #expect(ContentView.pressColor(for: model, delayTenths: 0) == .green)
+            #expect(ContentView.pressColor(for: model, delayTenths: 0, colors: colors) == colors.ready)
             model.cancelPress()
         }
     }
@@ -3228,5 +3229,77 @@ struct RelayProjectTests {
                         "repeat:333mbf:5", "repeat:333fm:5", "repeat:unknown:3", ""] {
             #expect(RelayProject.parse(invalid) == nil)
         }
+    }
+}
+
+struct AppPaletteTests {
+    @Test func paletteAnalyticsOnlyIncludeSettingActionAndFamily() {
+        #expect(ProductEvent.featureUsed(.appPaletteOpened).fields ==
+                ["feature": "settings", "action": "open", "setting": "app_palette"])
+        #expect(ProductEvent.featureUsed(.puzzlePaletteOpened).fields ==
+                ["feature": "settings", "action": "open", "setting": "puzzle_palette"])
+        for family in PuzzleFamily.allCases {
+            for isDefault in [false, true] {
+                let event = ProductEvent.featureUsed(.puzzlePaletteSaved(family, isDefault: isDefault))
+                #expect(event.name == "feature_used")
+                #expect(event.fields == ["feature": "settings", "setting": "puzzle_palette",
+                                         "action": isDefault ? "reset" : "save", "puzzle_family": family.rawValue])
+            }
+        }
+    }
+
+    @Test func pressColorsStayDistinctFromDisplayedDigits() {
+        for scheme in [ColorScheme.light, .dark] {
+            let samples = AppPalette.allCases.map { $0.digits(scheme) }
+            for digits in samples {
+                let idle = DisplayColor(digits, scheme: scheme)
+                let states = TimerPressColors(digits: digits, scheme: scheme)
+                let red = DisplayColor(states.holding, scheme: scheme)
+                let green = DisplayColor(states.ready, scheme: scheme)
+                #expect(red.distance(to: green) > 0.25)
+                for color in [red, green] {
+                    #expect(color.distance(to: idle) >= 0.16)
+                    #expect(color.contrast(against: scheme == .dark ? 0.025 : 0.80) >= 3)
+                }
+            }
+        }
+    }
+
+    @Test func prominentLabelsContrastWithThemeFills() {
+        for palette in AppPalette.allCases {
+            for scheme in [ColorScheme.light, .dark] {
+                let colors = AppButtonColors(palette: palette, scheme: scheme)
+                let background = DisplayColor(colors.fill, scheme: scheme)
+                let label = DisplayColor(colors.label, scheme: scheme)
+                #expect(label.contrast(against: background.luminance) >= 4.5)
+            }
+        }
+    }
+
+    @Test func textFollowsAppearanceIndependentlyOfTimerDigits() {
+        for scheme in [ColorScheme.light, .dark] {
+            for palette in [AppPalette.blue, .mono] {
+                #expect(palette.text(scheme) == .primary)
+                #expect(palette.text(scheme, secondary: true) != .primary)
+            }
+            for palette in [AppPalette.mint, .orange, .lavender, .pink] {
+                let primary = palette.text(scheme)
+                let secondary = palette.text(scheme, secondary: true)
+                #expect(primary != secondary)
+                #expect(primary != palette.digits(scheme))
+                #expect(primary != palette.text(scheme == .light ? .dark : .light))
+            }
+        }
+    }
+
+    @Test func timerDigitsFollowPalette() {
+        for scheme in [ColorScheme.light, .dark] {
+            #expect(AppPalette.blue.digits(scheme) == .primary)
+            #expect(AppPalette.mono.digits(scheme) == .primary)
+            for palette in [AppPalette.mint, .orange, .lavender, .pink] {
+                #expect(palette.digits(scheme) == Color(faceRGB: palette.rgb(scheme)))
+            }
+        }
+        #expect(FeatureSettingValue.palette(.mint).value == "mint")
     }
 }

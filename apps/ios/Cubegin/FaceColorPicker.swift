@@ -251,7 +251,7 @@ struct FaceColorPicker: View {
             ForEach(0..<3, id: \.self) { index in
                 let name = ["R", "G", "B"][index]
                 HStack(spacing: 4) {
-                    Text(name).fontWeight(.medium).foregroundStyle(.secondary)
+                    Text(name).fontWeight(.medium).foregroundStyle(.appSecondary)
                     TextField("0–255", text: Binding(get: { components[index] }, set: { input in
                         let digits = String(input.filter { $0.isASCII && $0.isNumber }.prefix(3))
                         components[index] = Int(digits).map { String(min(255, $0)) } ?? ""

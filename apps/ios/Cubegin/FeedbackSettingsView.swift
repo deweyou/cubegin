@@ -137,6 +137,8 @@ struct FeedbackSubmission {
 }
 
 struct FeedbackSettingsView: View {
+    @Environment(\.buttonColors) private var colors
+    @Environment(\.appSecondary) private var appSecondary
     @Environment(\.locale) private var locale
     @AppStorage("feedback.replyEmail") private var savedReplyEmail = ""
     @FocusState private var focusedField: Field?
@@ -205,7 +207,7 @@ struct FeedbackSettingsView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(language.text("留下邮箱可收到回复。提交时会附上设备型号、系统和 App 版本，以及可用的诊断 ID。", "Leave your email for a reply. Your device model, system and app versions, and available diagnostic IDs are included when you send."))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                     if screenshotFailed {
                         Text(language.text("部分截图无法添加，请重新选择。", "Some screenshots couldn’t be added. Choose them again."))
                             .foregroundStyle(.red)
@@ -221,7 +223,7 @@ struct FeedbackSettingsView: View {
                             Text(language.text("正在发送…", "Sending…"))
                         } else {
                             Label(language.text("发送反馈", "Send Feedback"), systemImage: "paperplane.fill")
-                                .foregroundStyle(validationMessage == nil ? Color.white : Color.secondary)
+                                .foregroundStyle(validationMessage == nil ? colors.label : appSecondary)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -229,7 +231,7 @@ struct FeedbackSettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
-                .tint(validationMessage == nil ? Color.accentColor : Color(uiColor: .systemGray4))
+                .tint(validationMessage == nil ? colors.fill : Color(uiColor: .systemGray4))
                 .accessibilityHint(validationMessage ?? "")
                 .accessibilityIdentifier("settings.feedback.send")
                 .disabled(status == .sending)
@@ -336,7 +338,7 @@ struct FeedbackSettingsView: View {
             Spacer(minLength: 0)
             Text("\(count.formatted(.number.grouping(.never))) / \(limit)")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(count > limit ? Color.red : Color.secondary)
+                .foregroundStyle(count > limit ? Color.red : appSecondary)
                 .accessibilityLabel(language.text("%@ / %@ 字符", "%@ of %@ characters", "\(count)", "\(limit)"))
                 .accessibilityIdentifier("settings.feedback.characterCount")
                 .fixedSize()
@@ -362,7 +364,7 @@ struct FeedbackSettingsView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.appSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
