@@ -213,7 +213,7 @@ final class SolveFlowTests: XCTestCase {
         captureScreen("MB voiceTop")
         XCTAssertFalse(multi.exists)
         XCTAssertFalse(app.switches["settings.inspection.voice"].exists)
-        XCTAssertLessThan(app.buttons["settings.timer.assist"].frame.minY, app.switches["settings.inspection.enabled"].frame.minY)
+        XCTAssertLessThan(app.buttons["settings.timer.gestures"].frame.minY, app.switches["settings.inspection.enabled"].frame.minY)
         if !link.isHittable { app.swipeUp() }
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         captureScreen("MB voiceSettings")
@@ -1553,8 +1553,8 @@ final class SolveFlowTests: XCTestCase {
         let settings = app.tabBars.buttons["设置"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
-        let link = app.buttons["settings.timer.assist"]
-        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        let link = app.buttons["settings.puzzles.assist"]
+        XCTAssertTrue(app.buttons["settings.timer.gestures"].waitForExistence(timeout: 8))
         if !link.isHittable { app.swipeUp() }
         link.tap()
         let cube = app.buttons["inline.event.333"]
@@ -1607,8 +1607,8 @@ final class SolveFlowTests: XCTestCase {
         let settings = app.tabBars.buttons["设置"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
-        let link = app.buttons["settings.timer.assist"]
-        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        let link = app.buttons["settings.puzzles.assist"]
+        XCTAssertTrue(app.buttons["settings.timer.gestures"].waitForExistence(timeout: 8))
         if !link.isHittable { app.swipeUp() }
         link.tap()
         let cube = app.buttons["inline.event.333"]
@@ -1651,6 +1651,175 @@ final class SolveFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testPuzzleSettingsSection() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-timer.entryMethod", "timer"]
+        app.launch()
+        let settings = app.buttons.matching(NSPredicate(format: "label == %@", "设置")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let voice = app.buttons["settings.timer.voice"]
+        let colors = app.buttons["settings.puzzles.colors"]
+        let assist = app.buttons["settings.puzzles.assist"]
+        XCTAssertTrue(app.buttons["settings.timer.gestures"].waitForExistence(timeout: 8))
+        captureScreen("Settings-top")
+        let imports = app.buttons["settings.results.import"]
+        if !imports.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -260)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        let heading = app.staticTexts["魔方"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        XCTAssertTrue(voice.exists)
+        XCTAssertLessThan(voice.frame.midY, heading.frame.midY)
+        XCTAssertLessThan(heading.frame.midY, colors.frame.midY)
+        XCTAssertLessThan(colors.frame.midY, assist.frame.midY)
+        XCTAssertTrue(imports.waitForExistence(timeout: 5))
+        XCTAssertLessThan(assist.frame.midY, imports.frame.midY)
+        captureScreen("Settings-puzzles")
+        colors.tap()
+        XCTAssertTrue(app.buttons["palette.cube"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(assist.waitForExistence(timeout: 5))
+        assist.tap()
+        XCTAssertTrue(app.buttons["inline.event.333"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPuzzleColors() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment["CUBEGIN_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-app.language", "zh-Hans", "-scramble.mode", "standard", "-scramble.standard", "333"]
+        app.launch()
+        let settings = app.buttons.matching(NSPredicate(format: "label == %@", "设置")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let colors = app.buttons["settings.puzzles.colors"]
+        XCTAssertTrue(app.buttons["settings.timer.gestures"].waitForExistence(timeout: 8))
+        if !colors.isHittable { app.swipeUp() }
+        XCTAssertTrue(colors.waitForExistence(timeout: 5))
+        colors.tap()
+        let cube = app.buttons["palette.cube"]
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        captureScreen("Palettes")
+        let done = app.buttons["palette.done"]
+        let up = app.buttons["palette.face.U"]
+        let down = app.buttons["palette.face.D"]
+        cube.tap()
+        up.tap()
+        let mode = app.segmentedControls["faceColor.mode"]
+        let black = app.buttons["faceColor.#000000"]
+        XCTAssertTrue(black.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["UIColorPicker"].exists)
+        let yellow = app.buttons["faceColor.#FFFF00"]
+        XCTAssertFalse(yellow.isEnabled)
+        XCTAssertTrue(app.buttons["faceColor.#FFFFFF"].isEnabled)
+        captureScreen("Palette-presets")
+        black.tap()
+        XCTAssertTrue(black.isSelected)
+        captureScreen("Palette-black")
+        let grid = mode.buttons.element(boundBy: 1)
+        grid.tap()
+        XCTAssertTrue(black.isSelected)
+        XCTAssertFalse(yellow.isEnabled)
+        captureScreen("Palette-grid")
+        app.buttons["faceColor.#FFFFFF"].tap()
+        let custom = mode.buttons.element(boundBy: 2)
+        custom.tap()
+        let red = app.textFields["faceColor.R"]
+        XCTAssertEqual(red.value as? String, "255")
+        let spectrum = app.descendants(matching: .any)["faceColor.spectrum"].firstMatch
+        spectrum.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        captureScreen("Palette-spectrum")
+        XCTAssertNotEqual(red.value as? String, "255")
+        grid.tap()
+        black.tap()
+        custom.tap()
+        red.tap()
+        let confirmColor = app.buttons["faceColor.done"]
+        red.typeText("255")
+        XCTAssertFalse(confirmColor.isEnabled)
+        captureScreen("Palette-occupied")
+        red.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "42")
+        XCTAssertTrue(confirmColor.isEnabled)
+        XCTAssertEqual(red.value as? String, "42")
+        captureScreen("Palette-rgb")
+        // The floating iPad number pad can intercept the first tap outside it.
+        confirmColor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !confirmColor.waitForNonExistence(timeout: 2), confirmColor.isHittable {
+            confirmColor.tap()
+        }
+        XCTAssertTrue(up.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(up.value as? String, "#2A0000")
+        captureScreen("Palette-custom")
+        up.tap()
+        XCTAssertFalse(yellow.isEnabled)
+        app.buttons["faceColor.#FF8433"].tap()
+        confirmColor.tap()
+        XCTAssertTrue(app.staticTexts["U 面和 L 面颜色过于接近"].waitForExistence(timeout: 5))
+        XCTAssertTrue(done.isEnabled)
+        captureScreen("Palette-similar")
+        app.buttons["palette.reset"].tap()
+        XCTAssertFalse(app.staticTexts["palette.conflict"].exists)
+        XCTAssertTrue(done.isEnabled)
+        app.buttons["取消"].tap()
+        for family in ["fto", "minx", "pyram", "skewb", "sq1", "cube"] {
+            app.buttons["palette." + family].tap()
+            XCTAssertTrue(down.waitForExistence(timeout: 5))
+            captureScreen("Palette-" + family)
+            if family == "fto" {
+                let backRight = app.buttons["palette.face.BR"]
+                XCTAssertEqual(backRight.value as? String, "#808080")
+                backRight.tap()
+                XCTAssertTrue(app.buttons["faceColor.#808080"].isSelected)
+                XCTAssertFalse(app.buttons["faceColor.#7C029E"].isEnabled)
+                captureScreen("Palette-fto-presets")
+                confirmColor.tap()
+                down.press(forDuration: 0.8, thenDragTo: backRight, withVelocity: .slow, thenHoldForDuration: 0.3)
+                XCTAssertEqual(backRight.value as? String, "#FFFF00")
+                XCTAssertEqual(down.value as? String, "#808080")
+                backRight.press(forDuration: 0.8, thenDragTo: down, withVelocity: .slow, thenHoldForDuration: 0.6)
+                XCTAssertEqual(backRight.value as? String, "#808080")
+                XCTAssertEqual(down.value as? String, "#FFFF00")
+            }
+            let first = family == "pyram" ? app.buttons["palette.face.F"] : up
+            let original = first.value as? String
+            let other = down.value as? String
+            XCTAssertNotEqual(original, other)
+            XCTAssertFalse(app.buttons["palette.swap"].exists)
+            if family == "cube" {
+                let center = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                center.press(forDuration: 0.65)
+                XCTAssertFalse(mode.exists)
+                XCTAssertFalse(app.buttons["palette.reset"].isEnabled)
+                let blank = center.withOffset(CGVector(dx: first.frame.width + 6, dy: 0))
+                center.press(forDuration: 0.8, thenDragTo: blank, withVelocity: .slow, thenHoldForDuration: 0.3)
+                XCTAssertFalse(mode.exists)
+                XCTAssertFalse(app.buttons["palette.reset"].isEnabled)
+            }
+            first.press(forDuration: 0.8, thenDragTo: down, withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertEqual(first.value as? String, other)
+            XCTAssertEqual(down.value as? String, original)
+            if family == "cube" { done.tap() } else { app.buttons["取消"].tap() }
+            XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        }
+        cube.tap()
+        XCTAssertEqual(up.value as? String, "#FFFF00")
+        app.buttons["palette.reset"].tap()
+        XCTAssertEqual(up.value as? String, "#FFFFFF")
+        app.buttons["取消"].tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "首页")).firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["timer.scramble-diagram"].waitForExistence(timeout: 15))
+        captureScreen("Palette-timer")
+    }
+
+    @MainActor
     func testInlineAssistSettings() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -1661,8 +1830,8 @@ final class SolveFlowTests: XCTestCase {
         let settings = app.tabBars.buttons["设置"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
-        let link = app.buttons["settings.timer.assist"]
-        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        let link = app.buttons["settings.puzzles.assist"]
+        XCTAssertTrue(app.buttons["settings.timer.gestures"].waitForExistence(timeout: 8))
         if !link.isHittable { app.swipeUp() }
         link.tap()
         let cube = app.buttons["inline.event.333"]
@@ -1678,6 +1847,10 @@ final class SolveFlowTests: XCTestCase {
         XCTAssertTrue(done.isEnabled)
         app.buttons["inline.method.xcross"].tap()
         if all.label == "全选" { all.tap() }
+        let colors = app.switches["inline.faceColors"].firstMatch
+        XCTAssertEqual(colors.value as? String, "0")
+        colors.tap()
+        XCTAssertEqual(colors.value as? String, "1")
         captureScreen("Config-all")
         all.tap()
         XCTAssertFalse(done.isEnabled)
@@ -1711,6 +1884,7 @@ final class SolveFlowTests: XCTestCase {
         app.buttons["inline.method.sq1-shape-ftm"].tap()
         XCTAssertFalse(all.exists)
         XCTAssertTrue(done.isEnabled)
+        XCTAssertFalse(colors.exists)
         captureScreen("Config-square")
         app.buttons["取消"].tap()
         app.tabBars.buttons["首页"].tap()
@@ -1777,8 +1951,8 @@ final class SolveFlowTests: XCTestCase {
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
-        let link = app.buttons["settings.timer.assist"]
-        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        let link = app.buttons["settings.puzzles.assist"]
+        XCTAssertTrue(app.buttons["settings.timer.gestures"].waitForExistence(timeout: 8))
         if !link.isHittable { app.swipeUp() }
         link.tap()
         for (event, method) in [("222", "222-face"), ("pyram", "pyraminx-v"),

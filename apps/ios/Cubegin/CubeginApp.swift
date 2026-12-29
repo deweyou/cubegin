@@ -17,6 +17,7 @@ struct CubeginApp: App {
     var body: some Scene {
         WindowGroup {
             rootView
+                .modifier(PuzzleColorPreferences())
                 .environment(\.locale, AppLanguage.resolve(languageOverride).locale)
                 .dynamicTypeSize(.large)
                 .preferredColorScheme(theme.colorScheme)
@@ -318,6 +319,14 @@ enum ICloudSyncPreference {
     }
 }
 
+protocol SettingsStorage: AnyObject {
+    func object(forKey key: String) -> Any?
+    func set(_ value: Any?, forKey key: String)
+}
+
+extension UserDefaults: SettingsStorage {}
+extension NSUbiquitousKeyValueStore: SettingsStorage {}
+
 @MainActor
 enum SettingsSync {
     private static let keys = [
@@ -327,7 +336,7 @@ enum SettingsSync {
         InspectionVoice.voiceKey, InspectionVoice.inspectionEnabledKey, InspectionVoice.multiBlindEnabledKey,
         TimerModel.confirmationKey, TimerModel.hapticsKey, TimerModel.displayKey, TimerModel.entryMethodKey,
         ResultExtremes.includeDNFPreferenceKey
-    ] + TimerSwipeDirection.allCases.map(\.preferenceKey)
+    ] + TimerSwipeDirection.allCases.map(\.preferenceKey) + PuzzleFamily.allCases.map(\.key)
 
     static var isAvailable: Bool {
 #if targetEnvironment(simulator)
@@ -373,11 +382,36 @@ enum SettingsSync {
         FeatureNotices.shared.refresh(accountChanged: reason == NSUbiquitousKeyValueStoreAccountChange)
     }
 
+    static func savePalette(_ palette: PuzzlePalette) {
+        savePalette(palette, defaults: .standard, cloud: isEnabled ? NSUbiquitousKeyValueStore.default : nil)
+    }
+
+    static func savePalette(_ palette: PuzzlePalette, defaults: UserDefaults, cloud: SettingsStorage?) {
+        guard palette.conflict?.blocksSave != true else { return }
+        let key = palette.family.key
+        let saved = palette.encoded
+        defaults.set(saved, forKey: key)
+        cloud?.set(saved, forKey: key)
+    }
+
+    static func syncPalette(_ family: PuzzleFamily, defaults: UserDefaults, cloud: SettingsStorage) {
+        let key = family.key
+        if let remote = cloud.object(forKey: key) {
+            guard let saved = remote as? String, PuzzlePalette(family, saved: saved) != nil else { return }
+            if saved != defaults.string(forKey: key) { defaults.set(saved, forKey: key) }
+        } else if let local = defaults.string(forKey: key), PuzzlePalette(family, saved: local) != nil {
+            // Seed an empty cloud store when sync is first enabled after local edits.
+            cloud.set(local, forKey: key)
+        }
+    }
+
     private static func apply(_ keys: [String]) {
         let cloud = NSUbiquitousKeyValueStore.default
         let defaults = UserDefaults.standard
         for key in keys {
-            if let value = cloud.object(forKey: key) {
+            if let family = PuzzleFamily.allCases.first(where: { $0.key == key }) {
+                syncPalette(family, defaults: defaults, cloud: cloud)
+            } else if let value = cloud.object(forKey: key) {
                 defaults.set(value, forKey: key)
             }
         }

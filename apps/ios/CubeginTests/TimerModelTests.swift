@@ -497,6 +497,158 @@ struct ToolGridTests {
     }
 }
 
+@MainActor
+struct PuzzleColorTests {
+    @Test func occupiedColorsFollowDraftAndExcludeCurrentFace() {
+        for family in PuzzleFamily.allCases {
+            var palette = PuzzlePalette(family)
+            for face in family.faces {
+                let occupied = palette.occupiedColors(excluding: face.id)
+                #expect(occupied.count == family.faces.count - 1)
+                #expect(occupied[face.rgb] == nil)
+            }
+            let previous = palette.colors["D"] ?? 0
+            palette.colors["D"] = 0x112233
+            let occupied = palette.occupiedColors(excluding: "L")
+            #expect(occupied[previous] == nil)
+            #expect(occupied[0x112233] == "D")
+        }
+    }
+
+    @Test func paletteConflictsPrioritizeDuplicatesAndClearAfterCorrection() {
+        for family in PuzzleFamily.allCases {
+            var palette = PuzzlePalette(family)
+            #expect(palette.conflict == nil)
+            let faces = family.faces
+            palette.colors[faces[1].id] = faces[0].rgb ^ 1
+            #expect(palette.conflict == .similar(faces[0].id, faces[1].id))
+            #expect(palette.conflict?.blocksSave == false)
+            #expect(PuzzlePalette(family, saved: palette.encoded) == palette)
+            palette.colors[faces[3].id] = faces[2].rgb
+            #expect(palette.conflict == .duplicate(faces[2].id, faces[3].id))
+            #expect(palette.conflict?.blocksSave == true)
+            #expect(PuzzlePalette(family, saved: palette.encoded) == nil)
+            palette.colors[faces[3].id] = faces[3].rgb
+            palette.colors[faces[1].id] = faces[1].rgb
+            #expect(palette.conflict == nil)
+        }
+    }
+
+    @Test func pickerCoversDefaultColorsAndKeepsRGBPrecision() {
+        for family in PuzzleFamily.allCases {
+            let presets = Set(FaceColors.presets(for: family))
+            #expect(Set(family.faces.map(\.rgb)).isSubset(of: presets))
+            #expect(presets.count == 18)
+        }
+        #expect(Set(FaceColors.grid).count == 120)
+        for rgb in FaceColors.grid + FaceColors.presets(for: .cube) + [0x123456] {
+            #expect(FaceColors.rgb(FaceColors.components(rgb)) == rgb)
+        }
+        #expect(FaceColors.rgb(["", "0", "0"]) == nil)
+        #expect(FaceColors.rgb(["0", "256", "0"]) == nil)
+        #expect(FaceColors.spectrum(x: 0.5, y: 0.5) == 0x00ffff)
+        #expect(FaceColors.spectrum(x: 0.25, y: 0) == 0xffffff)
+        #expect(FaceColors.spectrum(x: 0.75, y: 1) == 0)
+    }
+
+    @Test func supportedEventsShareOnlyTheirOwnFamily() {
+        for event in ["222", "333", "444", "555", "666", "777", "333oh", "333bld", "444bld",
+                      "555bld", MultiBlind.event, "333.easy_cross", "222.cll"] {
+            #expect(PuzzleFamily.family(for: event) == .cube)
+        }
+        for event in ["fto", "fto.l3t", "fto.l3t_lbt", "fto.tcp", "fto.edges_only", "fto.centers_only", "fto.corners_only"] {
+            #expect(PuzzleFamily.family(for: event) == .fto)
+        }
+        for event in ["clock", "unknown"] {
+            #expect(PuzzleFamily.family(for: event) == nil)
+        }
+        var custom = PuzzlePalette(.cube)
+        custom.colors["R"] = 0x123456
+        let palettes = PuzzlePalettes(custom: [.cube: custom])
+        #expect(palettes.faceColor("R", event: "333oh") == custom.color("R"))
+        #expect(palettes.palette(for: "skewb") == nil)
+    }
+
+    @Test func realDiagramsMatchEveryFace() async throws {
+        for family in PuzzleFamily.allCases {
+            let event = family == .cube ? "333" : family.id
+            let svg = try await Engine.diagram(event: event, algorithm: "")
+            var palette = PuzzlePalette(family)
+            #expect(palette.applying(to: svg) == svg)
+            for (index, face) in family.faces.enumerated() {
+                let source = String(format: "fill=\"#%06x\"", face.rgb)
+                #expect(svg.contains(source), "\(event) \(face.id)")
+                palette.colors[face.id] = 0x112200 + index
+            }
+            let output = palette.applying(to: svg)
+            for index in family.faces.indices {
+                let fill = String(format: "fill=\"#%06x\"", 0x112200 + index)
+                #expect(output.contains(fill))
+            }
+            #expect(PuzzlePalette(family, saved: palette.encoded) == palette)
+        }
+    }
+
+    @Test func octahedronKeepsWhiteBackingsAndRecolorsNineStickersPerFace() async throws {
+        let svg = try await Engine.diagram(event: "fto.l3t", algorithm: "U R BL BR D")
+        var palette = PuzzlePalette(.fto)
+        for (index, face) in palette.family.faces.enumerated() { palette.colors[face.id] = 0x112200 + index }
+        let output = palette.applying(to: svg)
+        #expect(output.components(separatedBy: "fill=\"#ffffff\"").count - 1 == 8)
+        for index in 0..<8 {
+            let fill = String(format: "fill=\"#%06x\"", 0x112200 + index)
+            #expect(output.components(separatedBy: fill).count - 1 == 9)
+        }
+    }
+
+    @Test func swapPreservesOutlineAndUsesOriginalFills() {
+        var palette = PuzzlePalette(.cube)
+        palette.colors["D"] = 0xffffff
+        palette.colors["U"] = 0xffff00
+        let svg = ##"<path fill="#ffffff" stroke="#ffffff"/><path fill="#ffff00"/>"##
+        #expect(palette.applying(to: svg) == ##"<path fill="#ffff00" stroke="#ffffff"/><path fill="#ffffff"/>"##)
+    }
+
+    @Test func cloudSeedsImportsResetsAndRejectsInvalidPalettes() throws {
+        let localID = UUID().uuidString
+        let cloudID = UUID().uuidString
+        let local = try #require(UserDefaults(suiteName: localID))
+        let cloud = try #require(UserDefaults(suiteName: cloudID))
+        defer {
+            local.removePersistentDomain(forName: localID)
+            cloud.removePersistentDomain(forName: cloudID)
+        }
+        for family in PuzzleFamily.allCases {
+            var palette = PuzzlePalette(family)
+            palette.colors["D"] = 0x112233
+            SettingsSync.savePalette(palette, defaults: local, cloud: nil)
+            #expect(cloud.object(forKey: family.key) == nil)
+            SettingsSync.syncPalette(family, defaults: local, cloud: cloud)
+            #expect(cloud.string(forKey: family.key) == palette.encoded)
+            var invalid = palette
+            invalid.colors["D"] = invalid.colors["L"]
+            SettingsSync.savePalette(invalid, defaults: local, cloud: cloud)
+            #expect(local.string(forKey: family.key) == palette.encoded)
+            #expect(cloud.string(forKey: family.key) == palette.encoded)
+            cloud.set(invalid.encoded, forKey: family.key)
+            SettingsSync.syncPalette(family, defaults: local, cloud: cloud)
+            #expect(local.string(forKey: family.key) == palette.encoded)
+            invalid.colors["D"] = 0x1000000
+            for value in ["{}", "invalid", invalid.encoded] {
+                cloud.set(value, forKey: family.key)
+                SettingsSync.syncPalette(family, defaults: local, cloud: cloud)
+                #expect(local.string(forKey: family.key) == palette.encoded)
+            }
+            SettingsSync.savePalette(palette, defaults: local, cloud: cloud)
+            #expect(cloud.string(forKey: family.key) == palette.encoded)
+            let reset = PuzzlePalette(family).encoded
+            cloud.set(reset, forKey: family.key)
+            SettingsSync.syncPalette(family, defaults: local, cloud: cloud)
+            #expect(local.string(forKey: family.key) == reset)
+        }
+    }
+}
+
 struct AppLanguageTests {
     @Test func assistMethodsHaveLocalizedExplanations() {
         for event in ["333", "333fm", "222", "pyram", "skewb", "sq1"] {
@@ -2049,6 +2201,21 @@ struct TimerModelTests {
             draft.methodID = "xcross"
             #expect(draft.targets.map(\.id) == ["U", "L"])
         }
+    }
+
+    @Test
+    func inlineFaceColorsPreserveTargets() {
+        let legacy = #"{"methodID":"cross","order":["D","U","L","R","F","B"],"selected":["U","L"]}"#
+        var draft = InlineAssistSelection(event: "333", saved: legacy)
+        #expect(!draft.useFaceColors)
+        draft.useFaceColors = true
+        let saved = InlineAssistSelection(event: "333", saved: draft.encoded)
+        #expect(saved.useFaceColors)
+        #expect(saved.targets.map(\.id) == ["U", "L"])
+        #expect(PuzzlePalettes().faceColor("U", event: "333") == Color(.sRGB, red: 1, green: 1, blue: 1))
+        #expect(PuzzlePalettes().faceColor("R", event: "333") == Color(.sRGB, red: 1, green: 0, blue: 0))
+        #expect(PuzzlePalettes().faceColor("R", event: "skewb") == Color(.sRGB, red: 0, green: 0, blue: 1))
+        #expect(PuzzlePalettes().faceColor("L", event: "pyram") == Color(.sRGB, red: 1, green: 0, blue: 0))
     }
 
     @Test

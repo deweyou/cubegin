@@ -118,12 +118,13 @@ private func settingsHeader(language: AppLanguage, contentInsets: LandscapeConte
 }
 
 private enum SettingsSection {
-    case general, timer, results, about
+    case general, timer, puzzles, results, about
 
     func title(in language: AppLanguage) -> String {
         switch self {
         case .general: language.text("通用", "General")
         case .timer: language.text("计时", "Timer")
+        case .puzzles: language.text("魔方", "Puzzles")
         case .results: language.text("成绩", "Results")
         case .about: language.text("关于", "About")
         }
@@ -2327,7 +2328,7 @@ private struct SolveDetailsView: View {
                             .textSelection(.enabled)
                         ZStack {
                             if let svg {
-                                SVGView(request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center, source: .result)
+                                SVGView(event: solve.event, request: .init(id: solve.id, svg: svg), nextRequest: nil, alignment: .center, source: .result)
                                     .accessibilityLabel(language.text("本次成绩的打乱图", "Scramble diagram for this solve"))
                                     .accessibilityIdentifier("solve-detail.diagram")
                             } else if let diagramError {
@@ -3420,7 +3421,7 @@ private struct SettingsView: View {
     let model: TimerModel
     let contentInsets: LandscapeContentInsets?
     let isSelected: Bool
-    private enum Page: Hashable { case voice, gestures, assist, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
+    private enum Page: Hashable { case voice, gestures, assist, colors, confirmation, imports, clearResults, sync, feedback, privacy, changelog }
     @State private var path: [Page] = opensConfirmationForQA ? [.confirmation] : (opensFeedbackForQA ? [.feedback] : [])
     @State private var versionTapCount = 0
     @State private var startDelayBeforeEditing: Int?
@@ -3615,16 +3616,25 @@ private struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.timer.gestures")
+                    if entryMethod == .timer {
+                        inspectionAndVoiceSettings
+                    }
+                }
+                CardSection(SettingsSection.puzzles.title(in: language)) {
+                    cardRowButton {
+                        path.append(.colors)
+                    } label: {
+                        settingsLinkLabel(language.text("魔方配色", "Puzzle colors"))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.puzzles.colors")
                     cardRowButton {
                         path.append(.assist)
                     } label: {
                         settingsLinkLabel(language.text("辅助公式", "Formula hints"))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.timer.assist")
-                    if entryMethod == .timer {
-                        inspectionAndVoiceSettings
-                    }
+                    .accessibilityIdentifier("settings.puzzles.assist")
                 }
                 CardSection(SettingsSection.results.title(in: language)) {
                     cardRowButton {
@@ -3706,6 +3716,7 @@ private struct SettingsView: View {
                     ))
                 case .gestures: TimerGestureSettingsView()
                 case .assist: InlineAssistSettings()
+                case .colors: PuzzleColorSettings()
                 case .confirmation:
                     SolveConfirmationSettingsView(mode: trackedSetting(
                         SettingsSync.binding($confirmationMode, key: TimerModel.confirmationKey) { $0.rawValue },
